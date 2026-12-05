@@ -1,0 +1,11 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  component:
+    uses: necsora/workflows/.github/workflows/python-component.yaml@v0
+    with:
+      python-version: "3.12"

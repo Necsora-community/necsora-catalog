@@ -1,0 +1,54 @@
+apiVersion: necsora.com/v0
+kind: Component
+metadata:
+  name: catalog
+  version: 0.1.0
+  description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
+  license: AGPL-3.0-only
+  repository: https://github.com/necsora/catalog
+  maintainers:
+    - name: "Necsora"
+      email: info@necsora.com
+  maturity: experimental
+
+runtime:
+  image: ghcr.io/necsora/catalog:0.1.0
+  port: 8080
+
+provides:
+  api:
+    openapi: ./api/openapi.yaml
+    basePath: /v1
+  events:
+    - type: com.necsora.catalog.item.created
+      schema: ./events/item.created.json
+      description: An item was created
+    - type: com.necsora.catalog.item.deleted
+      schema: ./events/item.deleted.json
+      description: An item was deleted
+  mcp:
+    enabled: true
+    path: /mcp
+
+requires:
+  resources:
+    - name: db
+      type: postgres
+    - name: bus
+      type: broker
+
+config:
+  - name: CATALOG_MIGRATE_ON_START
+    description: Apply database migrations when the service starts
+    default: true
+
+security:
+  auth: oidc
+  scopes:
+    - catalog:read
+    - catalog:write
+  tenancy: single
+
+agent:
+  summary: >
+    TODO: describe when an agent should use this component and what it does not do.

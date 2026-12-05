@@ -1,0 +1,42 @@
+asyncapi: 3.0.0
+info:
+  title: catalog events
+  version: 0.1.0
+  description: >
+    Events published by catalog. Every message is a CloudEvents 1.0 envelope
+    (structured JSON) as defined by the Necsora conventions; the schemas below describe `data`.
+
+channels:
+  itemCreated:
+    address: necsora.catalog.item.created
+    messages:
+      itemCreated:
+        $ref: "#/components/messages/itemCreated"
+  itemDeleted:
+    address: necsora.catalog.item.deleted
+    messages:
+      itemDeleted:
+        $ref: "#/components/messages/itemDeleted"
+
+operations:
+  publishItemCreated:
+    action: send
+    channel:
+      $ref: "#/channels/itemCreated"
+  publishItemDeleted:
+    action: send
+    channel:
+      $ref: "#/channels/itemDeleted"
+
+components:
+  messages:
+    itemCreated:
+      name: com.necsora.catalog.item.created
+      contentType: application/cloudevents+json
+      payload:
+        $ref: "./item.created.json"
+    itemDeleted:
+      name: com.necsora.catalog.item.deleted
+      contentType: application/cloudevents+json
+      payload:
+        $ref: "./item.deleted.json"

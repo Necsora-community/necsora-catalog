@@ -1,0 +1,42 @@
+# Local development only: authentication is disabled (AUTH_MODE=none).
+services:
+  catalog:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: postgresql://catalog:catalog@db:5432/catalog
+      BUS_URL: nats://nats:4222
+      AUTH_MODE: none
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: catalog
+      POSTGRES_DB: catalog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog"]
+      interval: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats-data:/data
+
+volumes:
+  db-data:
+  nats-data:

@@ -1,0 +1,46 @@
+[project]
+name = "catalog"
+version = "0.1.0"
+description = "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = [
+    "necsora-core[nats,mcp] @ git+https://github.com/necsora/necsora-core@v0.2.0",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+otel = ["necsora-core[otel] @ git+https://github.com/necsora/necsora-core@v0.2.0"]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "ruff>=0.6",
+    "pyyaml>=6",
+    "schemathesis>=4.0",
+    "jsonschema>=4.18",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/catalog"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,11 @@
+# Changes here will be overwritten by Copier; do not edit manually.
+_commit: v0.2.0
+_src_path: /home/claude/component-template
+author_email: info@necsora.com
+author_name: Necsora
+component_name: catalog
+description: 'Catalog of Necsora components: discover, inspect and compose them through
+    REST and MCP'
+github_org: necsora
+multi_tenant: false
+python_version: '3.12'

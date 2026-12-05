@@ -7,8 +7,9 @@ metadata:
   license: AGPL-3.0-only
   repository: https://github.com/necsora/catalog
   maintainers:
-    - name: "Necsora"
+    - name: "Necsora Technical Team"
       email: info@necsora.com
+  tags: [catalog, discovery, composition, mcp, agents]
   maturity: experimental
 
 runtime:
@@ -20,12 +21,12 @@ provides:
     openapi: ./api/openapi.yaml
     basePath: /v1
   events:
-    - type: com.necsora.catalog.item.created
-      schema: ./events/item.created.json
-      description: An item was created
-    - type: com.necsora.catalog.item.deleted
-      schema: ./events/item.deleted.json
-      description: An item was deleted
+    - type: com.necsora.catalog.version.indexed
+      schema: ./events/version.indexed.json
+      description: A valid component version entered the catalog
+    - type: com.necsora.catalog.version.rejected
+      schema: ./events/version.rejected.json
+      description: A component version failed validation
   mcp:
     enabled: true
     path: /mcp
@@ -41,14 +42,43 @@ config:
   - name: CATALOG_MIGRATE_ON_START
     description: Apply database migrations when the service starts
     default: true
+  - name: CATALOG_SOURCE
+    description: Where releases are read from, github or local
+    default: github
+  - name: CATALOG_GITHUB_ORG
+    description: GitHub organization to index (required with CATALOG_SOURCE=github)
+  - name: CATALOG_GITHUB_TOKEN
+    description: Fine-grained read-only GitHub token
+    secret: true
+  - name: CATALOG_GITHUB_API_URL
+    description: GitHub API base URL
+    default: https://api.github.com
+  - name: CATALOG_LOCAL_PATH
+    description: Folder of releases <repository>/<tag>/<files> (CATALOG_SOURCE=local)
+  - name: CATALOG_WEBHOOK_SECRET
+    description: Secret of the GitHub webhook; unset disables the webhook
+    secret: true
+  - name: CATALOG_SYNC_INTERVAL
+    description: Seconds between full syncs; 0 disables periodic sync
+    default: 86400
+  - name: CATALOG_SYNC_ON_START
+    description: Run a full sync at startup
+    default: true
 
 security:
   auth: oidc
   scopes:
     - catalog:read
-    - catalog:write
+    - catalog:admin
   tenancy: single
 
 agent:
   summary: >
-    TODO: describe when an agent should use this component and what it does not do.
+    Use the catalog to find which Necsora components exist, what each one does and does not
+    do, which versions are compatible, which component publishes or consumes an event, and to
+    draft and validate an application.yaml. It is read-only for agents: it never deploys or
+    changes components.
+  examples:
+    - "Find a component that sends email notifications"
+    - "Which component publishes com.necsora.identity.user.created?"
+    - "Draft an application with members and notifications, then validate it"

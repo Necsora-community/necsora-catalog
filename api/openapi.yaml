@@ -2,167 +2,920 @@ openapi: 3.1.0
 info:
   title: catalog
   version: 0.1.0
-  description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
+  description: 'Catalog of Necsora components: discover, inspect and compose them through REST and MCP.
+    Every operation is also an MCP tool named after its operationId.'
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
-
 servers:
-  - url: /
-
+- url: /
 security:
-  - bearer: []
-
-tags:
-  - name: items
-    description: Example resource; replace it with your own
-
+- bearer: []
 paths:
-  /v1/items:
+  /v1/components:
     get:
-      operationId: listItems
-      summary: List items
-      tags: [items]
-      description: Requires scope `catalog:read`. Results are sorted by id (creation order).
+      summary: Search components
+      description: Components matching free text (name, description, agent summary), a tag, a maturity
+        or a provided event type. Components with no valid version are hidden unless `includeRejected`
+        is true. Sorted by name, cursor-paginated. Requires scope `catalog:read`.
+      operationId: searchComponents
       parameters:
-        - name: limit
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
-        - name: cursor
-          in: query
-          description: Value of `nextCursor` from the previous page
-          schema: { type: string, maxLength: 26 }
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          description: Free text
+        description: Free text
+      - name: tag
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 50
+          - type: 'null'
+      - name: maturity
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - experimental
+            - beta
+            - stable
+            - deprecated
+            type: string
+          - type: 'null'
+      - name: providesEvent
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          description: CloudEvents type
+        description: CloudEvents type
+      - name: includeRejected
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
       responses:
-        "200":
-          description: A page of items
+        '200':
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ItemPage" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/ValidationError" }
-    post:
-      operationId: createItem
-      summary: Create an item
-      tags: [items]
-      description: Requires scope `catalog:write`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ItemCreate" }
-      responses:
-        "201":
-          description: The created item
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Item" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/ValidationError" }
-
-  /v1/items/{item_id}:
-    parameters:
-      - name: item_id
+              schema:
+                $ref: '#/components/schemas/ComponentPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}:
+    get:
+      summary: Describe a component
+      description: What the latest valid version does and does not do (agent summary), its operations,
+        provided and consumed events, and what it requires. Requires scope `catalog:read`.
+      operationId: getComponent
+      parameters:
+      - name: name
         in: path
         required: true
-        schema: { type: string }
-    get:
-      operationId: getItem
-      summary: Get an item
-      tags: [items]
-      description: Requires scope `catalog:read`.
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
       responses:
-        "200":
-          description: The item
+        '200':
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Item" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      operationId: deleteItem
-      summary: Delete an item
-      tags: [items]
-      description: Requires scope `catalog:write`.
+              schema:
+                $ref: '#/components/schemas/ComponentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}/versions:
+    get:
+      summary: List the versions of a component
+      description: Every indexed version, newest first, with its status and validation errors. Requires
+        scope `catalog:read`.
+      operationId: listComponentVersions
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
       responses:
-        "204":
-          description: Deleted
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}/versions/{version}/manifest:
+    get:
+      summary: Get a component manifest
+      description: The component.yaml of a version, as JSON. `version` accepts `latest`. Requires scope
+        `catalog:read`.
+      operationId: getManifest
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+          pattern: ^(latest|(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$
+          description: Exact version, or `latest`
+        description: Exact version, or `latest`
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManifestResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}/versions/{version}/contracts/{kind}:
+    get:
+      summary: Get a contract of a component version
+      description: The OpenAPI document, the AsyncAPI document, or the JSON Schema of one event payload
+        (`kind=event` with `type`). `version` accepts `latest`. Requires scope `catalog:read`.
+      operationId: getContract
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+          pattern: ^(latest|(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$
+          description: Exact version, or `latest`
+        description: Exact version, or `latest`
+      - name: kind
+        in: path
+        required: true
+        schema:
+          enum:
+          - openapi
+          - asyncapi
+          - event
+          type: string
+      - name: type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          description: Event type, required for kind=event
+        description: Event type, required for kind=event
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/events/{event_type}/producers:
+    get:
+      summary: Find the components that publish an event
+      description: Components whose latest valid version publishes the event type. Requires scope `catalog:read`.
+      operationId: findEventProducers
+      parameters:
+      - name: event_type
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+          pattern: ^com\.necsora\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*(\.v[0-9]+)?$
+          description: CloudEvents type
+        description: CloudEvents type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventParticipants'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/events/{event_type}/consumers:
+    get:
+      summary: Find the components that consume an event
+      description: Components whose latest valid version consumes the event type, and whether they require
+        it. Requires scope `catalog:read`.
+      operationId: findEventConsumers
+      parameters:
+      - name: event_type
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+          pattern: ^com\.necsora\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*(\.v[0-9]+)?$
+          description: CloudEvents type
+        description: CloudEvents type
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventParticipants'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/resolutions:
+    post:
+      summary: Resolve versions for a set of components
+      description: Chooses the highest valid version of each component, and of the components they require,
+        that satisfies every range. Reports conflicts instead of failing. Changes nothing. Requires scope
+        `catalog:read`.
+      operationId: resolveComponents
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolutionRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolutionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+      x-necsora-read-only: true
+  /v1/applications/validations:
+    post:
+      summary: Validate an application manifest
+      description: Checks an application.yaml (sent as JSON) with the conventions rules against the published
+        versions that satisfy each entry. `valid` is true when there are no errors. Changes nothing. Requires
+        scope `catalog:read`.
+      operationId: validateApplication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+      x-necsora-read-only: true
+  /v1/applications/drafts:
+    post:
+      summary: Draft an application manifest
+      description: 'Builds an application.yaml for a list of components: resolved versions, required components
+        and event producers added, resources bound, required configuration left as CHANGE_ME placeholders
+        listed in `todo`. Validate it after filling the placeholders. Changes nothing. Requires scope
+        `catalog:read`.'
+      operationId: draftApplication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+      x-necsora-read-only: true
+  /v1/syncs:
+    post:
+      summary: Re-index the catalog
+      description: Starts indexing new or moved releases of one repository, or of all. Requires catalog:admin.
+        Requires scope `catalog:admin`.
+      operationId: syncCatalog
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
 components:
+  schemas:
+    ComponentDetail:
+      properties:
+        name:
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+        latestVersion:
+          anyOf:
+          - type: string
+          - type: 'null'
+        maturity:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tags:
+          items:
+            type: string
+          type: array
+          default: []
+        repository:
+          type: string
+        agentSummary:
+          anyOf:
+          - type: string
+          - type: 'null'
+        agentExamples:
+          items:
+            type: string
+          type: array
+          default: []
+        providedEvents:
+          items:
+            $ref: '#/components/schemas/EventRef'
+          type: array
+          default: []
+        consumedEvents:
+          items:
+            $ref: '#/components/schemas/EventRef'
+          type: array
+          default: []
+        operations:
+          items:
+            $ref: '#/components/schemas/OperationInfo'
+          type: array
+          default: []
+        requiredComponents:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          default: []
+        requiredResources:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          default: []
+        mcp:
+          type: boolean
+          default: false
+      type: object
+      required:
+      - name
+      - repository
+    ComponentPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ComponentSummary'
+          type: array
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - items
+    ComponentRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+        version:
+          anyOf:
+          - type: string
+            maxLength: 100
+            pattern: ^(|latest|(\^|~|>=|<=|>|<|=)?(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}(-[0-9A-Za-z.-]+)?(
+              (\^|~|>=|<=|>|<|=)?(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}(-[0-9A-Za-z.-]+)?)*)$
+          - type: 'null'
+          description: Version range, e.g. ^0.2, ~0.3.1 or >=1.0.0 <2.0.0; empty or latest = newest
+      type: object
+      required:
+      - name
+    ComponentSummary:
+      properties:
+        name:
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+        latestVersion:
+          anyOf:
+          - type: string
+          - type: 'null'
+        maturity:
+          anyOf:
+          - type: string
+          - type: 'null'
+        tags:
+          items:
+            type: string
+          type: array
+          default: []
+        repository:
+          type: string
+      type: object
+      required:
+      - name
+      - repository
+    Conflict:
+      properties:
+        component:
+          type: string
+        constraints:
+          items:
+            $ref: '#/components/schemas/Constraint'
+          type: array
+        reason:
+          type: string
+      type: object
+      required:
+      - component
+      - constraints
+      - reason
+    Constraint:
+      properties:
+        range:
+          type: string
+        requiredBy:
+          type: string
+      type: object
+      required:
+      - range
+      - requiredBy
+    ContractResponse:
+      properties:
+        component:
+          type: string
+        version:
+          type: string
+        kind:
+          type: string
+          enum:
+          - openapi
+          - asyncapi
+          - event
+        eventType:
+          anyOf:
+          - type: string
+          - type: 'null'
+        path:
+          type: string
+        sha256:
+          type: string
+        content:
+          type: string
+      type: object
+      required:
+      - component
+      - version
+      - kind
+      - path
+      - sha256
+      - content
+    DraftRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          default: new-application
+        description:
+          type: string
+          maxLength: 300
+          default: Application composed from the Necsora catalog
+        components:
+          items:
+            $ref: '#/components/schemas/ComponentRequest'
+          type: array
+          maxItems: 50
+          minItems: 1
+        providers:
+          additionalProperties:
+            type: string
+          type: object
+          description: 'Resource provider by resource type, e.g. {"postgres": "supabase"}'
+        addEventProducers:
+          type: boolean
+          description: Add components that publish events required by others
+          default: true
+      type: object
+      required:
+      - components
+    DraftResponse:
+      properties:
+        application:
+          additionalProperties: true
+          type: object
+        yaml:
+          type: string
+        added:
+          items:
+            type: string
+          type: array
+        todo:
+          items:
+            type: string
+          type: array
+        conflicts:
+          items:
+            $ref: '#/components/schemas/Conflict'
+          type: array
+      type: object
+      required:
+      - application
+      - yaml
+      - added
+      - todo
+      - conflicts
+    EventParticipants:
+      properties:
+        eventType:
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/Participant'
+          type: array
+      type: object
+      required:
+      - eventType
+      - items
+    EventRef:
+      properties:
+        type:
+          type: string
+        required:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+      type: object
+      required:
+      - type
+    ManifestResponse:
+      properties:
+        component:
+          type: string
+        version:
+          type: string
+        status:
+          type: string
+          enum:
+          - valid
+          - rejected
+        manifest:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+      type: object
+      required:
+      - component
+      - version
+      - status
+    OperationInfo:
+      properties:
+        operationId:
+          type: string
+        method:
+          type: string
+        path:
+          type: string
+        summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - operationId
+      - method
+      - path
+    Participant:
+      properties:
+        component:
+          type: string
+        version:
+          type: string
+        required:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+      type: object
+      required:
+      - component
+      - version
+    ResolutionRequest:
+      properties:
+        components:
+          items:
+            $ref: '#/components/schemas/ComponentRequest'
+          type: array
+          maxItems: 50
+          minItems: 1
+      type: object
+      required:
+      - components
+    ResolutionResponse:
+      properties:
+        components:
+          items:
+            $ref: '#/components/schemas/ResolvedComponent'
+          type: array
+        added:
+          items:
+            type: string
+          type: array
+        conflicts:
+          items:
+            $ref: '#/components/schemas/Conflict'
+          type: array
+      type: object
+      required:
+      - components
+      - added
+      - conflicts
+    ResolvedComponent:
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        requestedBy:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - name
+      - version
+      - requestedBy
+    SyncAccepted:
+      properties:
+        status:
+          type: string
+          const: started
+        repository:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - status
+    SyncRequest:
+      properties:
+        repository:
+          anyOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          - type: 'null'
+      type: object
+    ValidationRequest:
+      properties:
+        application:
+          additionalProperties: true
+          type: object
+          description: An application.yaml document, as JSON
+      type: object
+      required:
+      - application
+    ValidationResponse:
+      properties:
+        valid:
+          type: boolean
+        errors:
+          items:
+            type: string
+          type: array
+        resolvedVersions:
+          additionalProperties:
+            type: string
+          type: object
+      type: object
+      required:
+      - valid
+      - errors
+      - resolvedVersions
+    VersionInfo:
+      properties:
+        version:
+          type: string
+        tag:
+          type: string
+        commit:
+          type: string
+        status:
+          type: string
+          enum:
+          - valid
+          - rejected
+        indexedAt:
+          type: string
+          format: date-time
+        errors:
+          items:
+            type: string
+          type: array
+          default: []
+      type: object
+      required:
+      - version
+      - tag
+      - commit
+      - status
+      - indexedAt
+    VersionList:
+      properties:
+        component:
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/VersionInfo'
+          type: array
+      type: object
+      required:
+      - component
+      - items
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457)
+      required:
+      - type
+      - title
+      - status
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        correlationId:
+          type: string
+      additionalProperties: true
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       bearerFormat: JWT
       description: OIDC access token
-
-  schemas:
-    ItemCreate:
-      type: object
-      required: [name]
-      properties:
-        name: { type: string, minLength: 1, maxLength: 200 }
-
-    Item:
-      type: object
-      required: [id, name, createdAt]
-      properties:
-        id: { type: string, description: ULID }
-        name: { type: string }
-        createdAt: { type: string, format: date-time }
-
-    ItemPage:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/Item" }
-        nextCursor:
-          type: [string, "null"]
-
-    Problem:
-      type: object
-      description: Problem Details (RFC 9457)
-      required: [type, title, status]
-      properties:
-        type: { type: string, format: uri }
-        title: { type: string }
-        status: { type: integer }
-        detail: { type: string }
-        instance: { type: string }
-        correlationId: { type: string }
-      additionalProperties: true
-
   responses:
     BadRequest:
       description: Malformed request body
-      content:
+      content: &id001
         application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unauthorized:
       description: Missing, invalid or expired token
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
+      content: *id001
     Forbidden:
-      description: Missing scope or tenant
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
+      description: Missing scope
+      content: *id001
     NotFound:
-      description: Resource not found
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
+      description: Component, version or contract not found
+      content: *id001
     ValidationError:
       description: Invalid request
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
+      content: *id001

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "version.indexed data",
+  "type": "object",
+  "required": ["component", "version", "commit", "providedEvents", "operations"],
+  "properties": {
+    "component": { "type": "string" },
+    "version": { "type": "string" },
+    "commit": { "type": "string" },
+    "providedEvents": { "type": "array", "items": { "type": "string" } },
+    "operations": { "type": "integer", "minimum": 0, "description": "Number of API operations" }
+  },
+  "additionalProperties": false
+}

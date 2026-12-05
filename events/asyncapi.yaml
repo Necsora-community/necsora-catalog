@@ -7,36 +7,36 @@ info:
     (structured JSON) as defined by the Necsora conventions; the schemas below describe `data`.
 
 channels:
-  itemCreated:
-    address: necsora.catalog.item.created
+  versionIndexed:
+    address: necsora.catalog.version.indexed
     messages:
-      itemCreated:
-        $ref: "#/components/messages/itemCreated"
-  itemDeleted:
-    address: necsora.catalog.item.deleted
+      versionIndexed:
+        $ref: "#/components/messages/versionIndexed"
+  versionRejected:
+    address: necsora.catalog.version.rejected
     messages:
-      itemDeleted:
-        $ref: "#/components/messages/itemDeleted"
+      versionRejected:
+        $ref: "#/components/messages/versionRejected"
 
 operations:
-  publishItemCreated:
+  publishVersionIndexed:
     action: send
     channel:
-      $ref: "#/channels/itemCreated"
-  publishItemDeleted:
+      $ref: "#/channels/versionIndexed"
+  publishVersionRejected:
     action: send
     channel:
-      $ref: "#/channels/itemDeleted"
+      $ref: "#/channels/versionRejected"
 
 components:
   messages:
-    itemCreated:
-      name: com.necsora.catalog.item.created
+    versionIndexed:
+      name: com.necsora.catalog.version.indexed
       contentType: application/cloudevents+json
       payload:
-        $ref: "./item.created.json"
-    itemDeleted:
-      name: com.necsora.catalog.item.deleted
+        $ref: "./version.indexed.json"
+    versionRejected:
+      name: com.necsora.catalog.version.rejected
       contentType: application/cloudevents+json
       payload:
-        $ref: "./item.deleted.json"
+        $ref: "./version.rejected.json"

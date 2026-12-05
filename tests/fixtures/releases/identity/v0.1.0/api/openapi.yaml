@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info:
+  title: identity
+  version: x
+paths:
+  /v1/users:
+    get:
+      operationId: listUsers
+      summary: List users
+      responses:
+        '200':
+          description: OK
+    post:
+      operationId: createUser
+      summary: Create a user
+      responses:
+        '200':
+          description: OK

@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info:
+  title: members
+  version: x
+paths:
+  /v1/members:
+    get:
+      operationId: listMembers
+      summary: List members
+      responses:
+        '200':
+          description: OK
+    post:
+      operationId: createMember
+      summary: Register a member
+      responses:
+        '200':
+          description: OK

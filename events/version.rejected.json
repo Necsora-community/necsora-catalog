@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "version.rejected data",
+  "type": "object",
+  "required": ["component", "version", "commit", "errors"],
+  "properties": {
+    "component": { "type": "string" },
+    "version": { "type": "string" },
+    "commit": { "type": "string" },
+    "errors": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+  },
+  "additionalProperties": false
+}

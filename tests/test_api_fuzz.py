@@ -13,6 +13,7 @@ CONTRACT = Path(__file__).parent.parent / "api" / "openapi.yaml"
 
 @pytest.fixture
 def api_schema(settings, issuer, app_factory):
+    settings.catalog_sync_on_start = True  # index the fixture releases when the app starts
     app = app_factory(settings)
     issuer.install(app)
     schema = schemathesis.openapi.from_path(CONTRACT)
@@ -29,6 +30,6 @@ def test_api_conforms_to_contract(case, auth):
     # Every request carries a valid token, so Schemathesis' "invalid request must be
     # rejected" check would misfire on cases it generated without one.
     case.call_and_validate(
-        headers=auth(auth.READ, auth.WRITE),
+        headers=auth(auth.READ, auth.ADMIN),
         excluded_checks=[schemathesis.checks.negative_data_rejection],
     )

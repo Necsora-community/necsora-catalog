@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
+from typing import Any
 
 from necsora_core.events import EventTables
-from sqlalchemy import DateTime, Index, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.engine import Dialect
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
 
@@ -33,14 +34,87 @@ class Base(DeclarativeBase):
 # Outbox and processed-events tables, in the component schema (see migration 0002).
 event_tables = EventTables(Base.metadata)
 
+VALID, REJECTED = "valid", "rejected"
 
-class Item(Base):
-    """Example entity. Replace it with your own domain model (and a new migration)."""
 
-    __tablename__ = "items"
-    __table_args__ = (Index("ix_items_tenant_id_id", "tenant_id", "id"),)
+class Component(Base):
+    """One per repository that publishes a component.yaml."""
+
+    __tablename__ = "components"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    repository: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    maturity: Mapped[str | None] = mapped_column(String(20))
+    agent_summary: Mapped[str | None] = mapped_column(Text)
+    latest_version: Mapped[str | None] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+    versions: Mapped[list["ComponentVersion"]] = relationship(
+        back_populates="component", cascade="all, delete-orphan"
+    )
+
+
+class ComponentVersion(Base):
+    """An indexed release. Immutable snapshot; a moved tag replaces it."""
+
+    __tablename__ = "versions"
+    __table_args__ = (UniqueConstraint("component_name", "version", name="uq_versions_component"),)
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(String(64))
-    name: Mapped[str] = mapped_column(String(200))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    component_name: Mapped[str] = mapped_column(ForeignKey("components.name", ondelete="CASCADE"))
+    version: Mapped[str] = mapped_column(String(64))
+    tag: Mapped[str] = mapped_column(String(100))
+    commit: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20))
+    errors: Mapped[list[str]] = mapped_column(JSON, default=list)
+    manifest: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    indexed_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+    component: Mapped[Component] = relationship(back_populates="versions")
+    contracts: Mapped[list["Contract"]] = relationship(cascade="all, delete-orphan")
+    operations: Mapped[list["Operation"]] = relationship(cascade="all, delete-orphan")
+    event_links: Mapped[list["EventLink"]] = relationship(cascade="all, delete-orphan")
+
+
+class Contract(Base):
+    __tablename__ = "contracts"
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("versions.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))  # openapi | asyncapi | event
+    event_type: Mapped[str | None] = mapped_column(String(200))
+    path: Mapped[str] = mapped_column(String(300))
+    content: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+
+
+class Operation(Base):
+    __tablename__ = "operations"
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("versions.id", ondelete="CASCADE"), index=True
+    )
+    operation_id: Mapped[str] = mapped_column(String(200))
+    method: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(300))
+    summary: Mapped[str | None] = mapped_column(Text)
+
+
+class EventLink(Base):
+    """A component version providing or consuming an event type."""
+
+    __tablename__ = "event_links"
+    __table_args__ = (Index("ix_event_links_type_role", "event_type", "role"),)
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("versions.id", ondelete="CASCADE"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(10))  # provides | consumes
+    required: Mapped[bool] = mapped_column(default=False)

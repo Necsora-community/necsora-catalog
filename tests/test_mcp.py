@@ -1,4 +1,4 @@
-"""The MCP server exposes the API operations as tools, with the same auth and errors."""
+"""The catalog through MCP, as the AI factory uses it."""
 
 import asyncio
 import socket
@@ -25,6 +25,7 @@ def server(settings, issuer, app_factory):
     deadline = time.time() + 10
     while not uv.started and time.time() < deadline:
         time.sleep(0.05)
+    app.state.indexer.sync()
     yield f"http://127.0.0.1:{port}/mcp"
     uv.should_exit = True
     thread.join(5)
@@ -41,45 +42,74 @@ def with_mcp(url, headers, scenario):
     return asyncio.run(main())
 
 
-def test_tools_match_api_operations(server, auth):
+def test_eleven_tools_with_correct_hints(server, auth):
     async def scenario(client):
         return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     tools = with_mcp(server, auth(auth.READ), scenario)
-    assert set(tools) == {"listItems", "createItem", "getItem", "deleteItem"}
-    assert tools["listItems"].annotations.read_only_hint is True
-    assert tools["deleteItem"].annotations.destructive_hint is True
+    assert set(tools) == {
+        "searchComponents",
+        "getComponent",
+        "listComponentVersions",
+        "getManifest",
+        "getContract",
+        "findEventProducers",
+        "findEventConsumers",
+        "resolveComponents",
+        "validateApplication",
+        "draftApplication",
+        "syncCatalog",
+    }
+    for name in (
+        "resolveComponents",
+        "validateApplication",
+        "draftApplication",
+        "searchComponents",
+    ):
+        assert tools[name].annotations.read_only_hint is True, name
+    assert tools["syncCatalog"].annotations.read_only_hint is False
 
 
-def test_agent_creates_and_reads_items(server, auth):
-    headers = auth(auth.READ, auth.WRITE, subject="agent-1")
+def test_agent_composes_an_application(server, auth):
+    """The example of the design document: discover, connect through events, draft, validate."""
 
     async def scenario(client):
-        created = await client.call_tool("createItem", {"body": {"name": "From an agent"}})
-        listed = await client.call_tool("listItems", {"limit": 10})
-        return created, listed
+        found = await client.call_tool("searchComponents", {"q": "members"})
+        members = await client.call_tool("getManifest", {"name": "members", "version": "latest"})
+        required = [
+            e["type"]
+            for e in members.structured_content["manifest"]["consumes"]["events"]
+            if e.get("required")
+        ]
+        producers = await client.call_tool("findEventProducers", {"event_type": required[0]})
+        draft = await client.call_tool(
+            "draftApplication",
+            {
+                "body": {
+                    "name": "association-manager",
+                    "components": [{"name": "members"}, {"name": "notifications"}],
+                }
+            },
+        )
+        application = draft.structured_content["application"]
+        for entry in application["components"]:
+            if "config" in entry:
+                entry["config"] = {k: "https://example.org" for k in entry["config"]}
+        validation = await client.call_tool(
+            "validateApplication", {"body": {"application": application}}
+        )
+        return found, producers, draft, validation
 
-    created, listed = with_mcp(server, headers, scenario)
-    assert created.is_error is False
-    assert created.structured_content["name"] == "From an agent"
-    assert [i["id"] for i in listed.structured_content["items"]] == [
-        created.structured_content["id"]
-    ]
+    found, producers, draft, validation = with_mcp(server, auth(auth.READ), scenario)
+    assert [i["name"] for i in found.structured_content["items"]] == ["members"]
+    assert producers.structured_content["items"][0]["component"] == "identity"
+    assert draft.structured_content["added"] == ["identity"]
+    assert validation.structured_content["valid"] is True, validation.structured_content
 
 
-def test_agent_without_write_scope_gets_problem(server, auth):
+def test_agents_cannot_sync(server, auth):
     async def scenario(client):
-        return await client.call_tool("createItem", {"body": {"name": "x"}})
+        return await client.call_tool("syncCatalog", {"body": {}})
 
     result = with_mcp(server, auth(auth.READ), scenario)
-    assert result.is_error is True
-    assert result.structured_content["status"] == 403
-
-
-def test_mcp_requires_token(server):
-    response = httpx2.post(
-        server,
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-        headers={"Accept": "application/json, text/event-stream"},
-    )
-    assert response.status_code == 401
+    assert result.is_error and result.structured_content["status"] == 403

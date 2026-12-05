@@ -5,7 +5,8 @@ from catalog.db import run_migrations
 
 def test_migrations_create_tables(client):
     tables = set(inspect(client.app.state.engine).get_table_names())
-    assert {"items", "outbox", "processed_events", "alembic_version"} <= tables
+    expected = {"components", "versions", "contracts", "operations", "event_links"}
+    assert expected | {"outbox", "processed_events", "alembic_version"} <= tables
 
 
 def test_migrations_are_idempotent(client):

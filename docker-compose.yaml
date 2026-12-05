@@ -8,6 +8,12 @@ services:
       DB_URL: postgresql://catalog:catalog@db:5432/catalog
       BUS_URL: nats://nats:4222
       AUTH_MODE: none
+      # Local demo: index the example releases shipped with the tests.
+      # For GitHub: CATALOG_SOURCE=github, CATALOG_GITHUB_ORG=necsora, CATALOG_GITHUB_TOKEN=...
+      CATALOG_SOURCE: local
+      CATALOG_LOCAL_PATH: /releases
+    volumes:
+      - ./tests/fixtures/releases:/releases:ro
       LOG_LEVEL: info
     depends_on:
       db:

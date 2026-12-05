@@ -3,7 +3,9 @@
 from importlib.metadata import PackageNotFoundError, version
 
 COMPONENT = "catalog"
-DESCRIPTION = "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
+DESCRIPTION = (
+    "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
+)
 SCHEMA = "catalog"
 MULTI_TENANT = False
 

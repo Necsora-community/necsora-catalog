@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info:
+  title: notifications
+  version: x
+paths:
+  /v1/notifications:
+    post:
+      operationId: sendNotification
+      summary: Send a notification
+      responses:
+        '200':
+          description: OK
+    get:
+      operationId: listNotifications
+      summary: List notifications
+      responses:
+        '200':
+          description: OK

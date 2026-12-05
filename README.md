@@ -1,139 +1,97 @@
 # catalog
 
-Catalog of Necsora components: discover, inspect and compose them through REST and MCP
+Catalog of [Necsora](https://necsora.com) components: discover, inspect and compose them through REST and MCP.
 
-> Status: `experimental` (v0.1). A [Necsora](https://necsora.com) component, generated from [component-template](https://github.com/necsora/component-template).
+> Status: `experimental` (v0.1). Implements the design specification *Necsora Catalog MCP Server* (milestones M1 to M3).
+
+The catalog indexes every released version of every component in the Necsora GitHub organization, validates it with the [Necsora conventions](https://github.com/necsora/conventions), and answers the questions people and agents ask when they build applications: what exists, what each component does, which versions fit together, who publishes an event, and whether an `application.yaml` is complete.
 
 ## Quickstart
 
 ```bash
 docker compose up --build
-curl http://localhost:8080/health
-curl -X POST http://localhost:8080/v1/items -H 'Content-Type: application/json' -d '{"name": "First"}'
-curl http://localhost:8080/v1/items
+curl http://localhost:8080/v1/components
+curl http://localhost:8080/v1/components/identity
+curl http://localhost:8080/v1/events/com.necsora.identity.user.created/producers
 ```
 
-`docker compose` starts the component with Postgres and NATS, with **authentication disabled** (`AUTH_MODE=none`), for local use only. Interactive API docs: http://localhost:8080/docs
+`docker compose` indexes the example releases in `tests/fixtures/releases`, with Postgres and NATS and **authentication disabled**, for local use only. Interactive API docs: http://localhost:8080/docs
 
-Without Docker:
-
-```bash
-make install
-make dev        # SQLite file, auth disabled, auto-reload
-```
-
-## API
-
-The contract is [`api/openapi.yaml`](api/openapi.yaml) and is the source of truth: the test suite fails if the implementation diverges from it.
-
-| Method | Path | Scope |
-|---|---|---|
-| `GET` | `/v1/items` | `catalog:read` |
-| `POST` | `/v1/items` | `catalog:write` |
-| `GET` | `/v1/items/{item_id}` | `catalog:read` |
-| `DELETE` | `/v1/items/{item_id}` | `catalog:write` |
-
-Errors follow Problem Details (RFC 9457). The component is **single-tenant**.
-
-## Events
-
-Published as CloudEvents through a transactional outbox (an event exists if and only if the change was committed) and relayed to the broker:
-
-| Type | Data schema |
-|---|---|
-| `com.necsora.catalog.item.created` | [`events/item.created.json`](events/item.created.json) |
-| `com.necsora.catalog.item.deleted` | [`events/item.deleted.json`](events/item.deleted.json) |
-
-Full description in [`events/asyncapi.yaml`](events/asyncapi.yaml). To consume events from other components, add handlers in `src/catalog/handlers.py`: each runs at most once per event, in a transaction.
+Without Docker: `make install && make dev`.
 
 ## Use from an agent (MCP)
-
-The component is also an MCP server at `/mcp` (Streamable HTTP). Every API operation is a tool with the same name as its `operationId` (`listItems`, `createItem`, …), with the same token, scopes, tenant isolation and errors as the API.
 
 ```json
 {
   "mcpServers": {
-    "catalog": {
+    "necsora-catalog": {
       "type": "http",
       "url": "http://localhost:8080/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
+      "headers": { "Authorization": "Bearer <token with catalog:read>" }
     }
   }
 }
 ```
 
+| Tool | REST operation | Purpose |
+|---|---|---|
+| `searchComponents` | `GET /v1/components` | Find components by text, tag, maturity or provided event |
+| `getComponent` | `GET /v1/components/{name}` | What a component does, its operations, events and requirements |
+| `listComponentVersions` | `GET /v1/components/{name}/versions` | Versions with status and validation errors |
+| `getManifest` | `GET /v1/components/{name}/versions/{version}/manifest` | The `component.yaml` of a version (`latest` accepted) |
+| `getContract` | `GET /v1/components/{name}/versions/{version}/contracts/{kind}` | OpenAPI, AsyncAPI or an event schema |
+| `findEventProducers` | `GET /v1/events/{event_type}/producers` | Who publishes an event |
+| `findEventConsumers` | `GET /v1/events/{event_type}/consumers` | Who consumes it, and whether they require it |
+| `resolveComponents` | `POST /v1/resolutions` | Compatible versions for a set of components, or the conflicts |
+| `validateApplication` | `POST /v1/applications/validations` | Check an `application.yaml` against published versions |
+| `draftApplication` | `POST /v1/applications/drafts` | Build an `application.yaml` from a list of components |
+| `syncCatalog` | `POST /v1/syncs` | Re-index (requires `catalog:admin`) |
+
+Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
+
+A typical composition: `searchComponents` → `getComponent` → `findEventProducers` for the events a component requires → `draftApplication` → fill the `CHANGE_ME` placeholders listed in `todo` → `validateApplication` until `valid` is true.
+
+## How indexing works
+
+1. A GitHub `release` or tag `create` webhook (HMAC-signed), the periodic sync, or `syncCatalog` names a repository.
+2. For each semver tag (`v1.2.3` or `1.2.3`) the indexer reads `component.yaml` at the tag's commit; tags without one are skipped.
+3. The manifest is validated with `necsora-conventions` (schema, naming, referenced files), and must match the repository name and the tag version.
+4. Valid versions are stored as immutable snapshots: manifest, OpenAPI, AsyncAPI, event schemas, operations and event links. Rejected versions are kept with their errors, hidden from search by default.
+5. A tag that moves to another commit is re-indexed and logged.
+6. The result is published as `com.necsora.catalog.version.indexed` or `...version.rejected`.
+
+**Version resolution** is a backtracking search: the newest versions are tried first, and an older one is used only when a newer one makes the set unsatisfiable. Example: `members` (needs `identity ^0.1`) with `notifications` resolves to `notifications 0.1.0`, because `notifications 0.2.0` needs `identity ^0.2`.
+
 ## Configuration
 
-| Variable | Required | Description |
+| Variable | Default | Description |
 |---|---|---|
-| `DB_URL` | yes | Postgres URL; the component uses its own schema `catalog` |
-| `BUS_URL` | in production | Event broker, e.g. `nats://nats:4222`; unset = in-process only |
-| `AUTH_MODE` | no | `oidc` (default) or `none` for local development |
-| `OIDC_ISSUER_URL` | with `oidc` | Token issuer |
-| `OIDC_AUDIENCE` | with `oidc` | Expected audience |
-| `LOG_LEVEL` | no | `debug`, `info` (default), `warn`, `error` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Enables tracing (install the `otel` extra) |
-| `CATALOG_MIGRATE_ON_START` | no | Apply migrations at startup (default `true`) |
+| `DB_URL` | required | Postgres URL; the catalog uses schema `catalog` |
+| `BUS_URL` | unset | Event broker, e.g. `nats://nats:4222`; unset = in-process only |
+| `AUTH_MODE`, `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | `oidc` | Standard authentication settings |
+| `CATALOG_SOURCE` | `github` | `github` or `local` |
+| `CATALOG_GITHUB_ORG` | — | Organization to index (with `github`) |
+| `CATALOG_GITHUB_TOKEN` | — | Fine-grained, read-only token (contents and metadata); optional for public repositories, but strongly recommended for rate limits |
+| `CATALOG_GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise |
+| `CATALOG_LOCAL_PATH` | — | Folder `<repository>/<tag>/<files>` (with `local`) |
+| `CATALOG_WEBHOOK_SECRET` | — | Secret of the GitHub webhook; unset disables `/webhooks/github` |
+| `CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
+| `CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
+| `CATALOG_MIGRATE_ON_START` | `true` | Apply migrations at startup |
+
+### GitHub webhook
+
+In the organization settings, add a webhook to `https://<catalog host>/webhooks/github`, content type `application/json`, the secret of `CATALOG_WEBHOOK_SECRET`, and the events **Releases** and **Branch or tag creation**.
 
 ## Development
 
 ```bash
 make install    # dependencies, including dev tools
-make test       # unit, events, MCP and Schemathesis contract tests (no external services)
-make lint       # ruff check + format check
-make format     # apply formatting
+make test       # 50+ tests: API, composition, indexing, GitHub source (mocked), events, MCP, Schemathesis
+make lint
 ```
 
-New database migration:
-
-```bash
-DB_URL=postgresql://... alembic revision -m "add something"
-```
-
-### Spec-driven development (GitHub Spec Kit + TDD)
-
-```bash
-make spec-init            # AI=claude by default; e.g. make spec-init AI=copilot
-```
-
-It installs [Spec Kit](https://github.com/github/spec-kit) and the community [TDD extension](https://github.com/d0whc3r/spec-kit-tdd) (Spec Kit asks for confirmation before installing it). Then, in your coding agent (Claude Code syntax; other agents use dots, e.g. `/speckit.specify`):
-
-Once per repository:
-
-1. `/speckit-constitution`: project principles; ask it to follow the [Necsora conventions](https://github.com/necsora/conventions) (contract first, events through the outbox, scopes, tenant from the token)
-2. `/speckit-tdd-setup`: detects the test stack (`make test`, `make lint`) and records it
-
-For each feature:
-
-1. `/speckit-specify`: what and why, no technology
-2. `/speckit-plan`: how, on this stack (FastAPI on necsora-core, `api/openapi.yaml` first, events in `events/`)
-3. `/speckit-tasks`
-4. `/speckit-tdd-plan`: turns acceptance criteria into a test list and makes test tasks mandatory
-5. `/speckit-tdd-run`: red-green-refactor, one behavior at a time
-6. `/speckit-implement`: only the remaining non-behavioral work
-7. `/speckit-tdd-verify`, then `/speckit-converge` until it reports `Converged`
-
-The test suite (contract tests, Schemathesis, manifest checks) catches any drift between the generated code and the component contract.
-
-### Where to start
-
-1. Describe your resources in `api/openapi.yaml` and your events in `events/`
-2. Replace the `items` example in `models.py`, `api/items.py`, the migrations and the tests
-3. Update `component.yaml` (description, events, scopes, `agent.summary`)
-
-## Use in a Necsora application
-
-```yaml
-components:
-  - name: catalog
-    version: ^0.1
-```
-
-## Keeping up with the template
-
-```bash
-copier update
-```
+Test data lives in `tests/fixtures/releases`: six valid releases of four components, one rejected release, one repository that is not a component.
 
 ## License
 

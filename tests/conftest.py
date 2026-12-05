@@ -1,13 +1,43 @@
+import shutil
+from pathlib import Path
+
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from necsora_core.testing import LocalIssuer
 
 from catalog import COMPONENT, MULTI_TENANT
 from catalog.main import build_app
 from catalog.settings import Settings
+from catalog.sources import LocalSource
 
 READ = f"{COMPONENT}:read"
-WRITE = f"{COMPONENT}:write"
+ADMIN = f"{COMPONENT}:admin"
+FIXTURES = Path(__file__).parent / "fixtures" / "releases"
+
+
+@pytest.fixture
+def releases(tmp_path) -> Path:
+    """A private copy of the fixture releases, so tests can add or change releases."""
+    root = tmp_path / "releases"
+    shutil.copytree(FIXTURES, root)
+    return root
+
+
+@pytest.fixture
+def add_release(releases):
+    """add_release(repo, tag, manifest, files={path: text}) writes a new release folder."""
+
+    def add(repo: str, tag: str, manifest: dict, files: dict[str, str] | None = None) -> Path:
+        folder = releases / repo / tag
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "component.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False))
+        for path, text in (files or {}).items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_text(text)
+        return folder
+
+    return add
 
 
 @pytest.fixture
@@ -19,6 +49,11 @@ def settings(tmp_path) -> Settings:
         auth_mode="oidc",
         oidc_issuer_url="https://issuer.test",
         oidc_audience=COMPONENT,
+        catalog_source="local",
+        catalog_local_path=str(tmp_path / "releases"),
+        catalog_sync_on_start=False,
+        catalog_sync_interval=0,
+        catalog_webhook_secret="webhook-secret",
     )
 
 
@@ -28,15 +63,19 @@ def issuer() -> LocalIssuer:
 
 
 @pytest.fixture
-def app_factory():
-    return build_app
+def app_factory(releases):
+    def make(settings: Settings):
+        return build_app(settings, LocalSource(releases))
+
+    return make
 
 
 @pytest.fixture
-def client(settings, issuer):
-    app = build_app(settings)
+def client(settings, issuer, app_factory):
+    app = app_factory(settings)
     issuer.install(app)
     with TestClient(app, raise_server_exceptions=False) as test_client:  # runs migrations
+        app.state.indexer.sync()
         yield test_client
 
 
@@ -47,11 +86,11 @@ def multi_tenant() -> bool:
 
 @pytest.fixture
 def auth(issuer):
-    """auth(scopes, tenant=...) -> headers with a valid bearer token."""
+    """auth(scopes...) -> headers with a valid bearer token."""
 
-    def make(*scopes: str, tenant: str = "tenant-a", subject: str = "user-1"):
+    def make(*scopes: str, tenant: str | None = None, subject: str = "agent-1"):
         return issuer.headers(subject, scopes=scopes, tenant=tenant)
 
     make.READ = READ
-    make.WRITE = WRITE
+    make.ADMIN = ADMIN
     return make

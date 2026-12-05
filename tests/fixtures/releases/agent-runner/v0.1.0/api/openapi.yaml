@@ -1,0 +1,12 @@
+openapi: 3.1.0
+info:
+  title: agent-runner
+  version: x
+paths:
+  /v1/runs:
+    post:
+      operationId: startRun
+      summary: Start a run
+      responses:
+        '200':
+          description: OK

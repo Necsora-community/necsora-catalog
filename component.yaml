@@ -5,7 +5,7 @@ metadata:
   version: 0.1.0
   description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
   license: AGPL-3.0-only
-  repository: https://github.com/necsora-community/catalog
+  repository: https://github.com/necsora-community/necsora-catalog
   maintainers:
     - name: "Necsora Technical Team"
       email: info@necsora.com
@@ -13,7 +13,7 @@ metadata:
   maturity: experimental
 
 runtime:
-  image: ghcr.io/necsora-community/catalog:0.1.0
+  image: ghcr.io/necsora-community/necsora-catalog:0.1.0
   port: 8080
 
 provides:

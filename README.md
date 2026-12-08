@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="docs/assets/necsora-icon.svg" alt="Necsora" width="72" height="72">
-</p>
 
-<h1 align="center">catalog</h1>
+
+<h1 align="center">Necsora Catalog</h1>
 
 <p align="center">
   <b>The app store for <a href="https://necsora.com">Necsora</a> components, built for humans and AI agents.</b><br>

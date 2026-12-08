@@ -25,7 +25,7 @@ Building an application out of components raises the same questions again and ag
 - 📡 **Who publishes this event?** And who is waiting for it?
 - ✅ **Is my `application.yaml` complete?** Before you deploy, not after.
 
-The catalog indexes every released version of every component in the Necsora GitHub organization, validates it with the [Necsora conventions](https://github.com/necsora/conventions), and answers all of the above through a REST API and an [MCP](https://modelcontextprotocol.io) server. An agent can go from "I need user sign-up with welcome emails" to a validated application file without a human reading a single manifest.
+The catalog indexes every released version of every component in the Necsora GitHub organization, validates it with the [Necsora conventions](https://github.com/necsora-community/necsora-conventions), and answers all of the above through a REST API and an [MCP](https://modelcontextprotocol.io) server. An agent can go from "I need user sign-up with welcome emails" to a validated application file without a human reading a single manifest.
 
 > Implements the design specification *Necsora Catalog MCP Server* (milestones M1 to M3).
 

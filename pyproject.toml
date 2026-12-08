@@ -7,8 +7,8 @@ license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
-    "necsora-core[nats,mcp] @ git+https://github.com/necsora/necsora-core@v0.3.0",
-    "necsora-conventions @ git+https://github.com/necsora/conventions@v0.3.0",
+    "necsora-core[nats,mcp] @ git+https://github.com/necsora-community/necsora-core@v0.3.0",
+    "necsora-conventions @ git+https://github.com/necsora-community/necsora-conventions@v0.3.0",
     "httpx>=0.27",
     "pyyaml>=6",
     "uvicorn[standard]>=0.30",
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-otel = ["necsora-core[otel] @ git+https://github.com/necsora/necsora-core@v0.3.0"]
+otel = ["necsora-core[otel] @ git+https://github.com/necsora-community/necsora-core@v0.3.0"]
 dev = [
     "pytest>=8",
     "httpx>=0.27",

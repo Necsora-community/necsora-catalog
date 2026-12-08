@@ -6,6 +6,6 @@ author_name: Necsora
 component_name: catalog
 description: 'Catalog of Necsora components: discover, inspect and compose them through
     REST and MCP'
-github_org: necsora
+github_org: necsora-community
 multi_tenant: false
 python_version: '3.12'

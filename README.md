@@ -1,10 +1,33 @@
-# catalog
+<h1 align="center">catalog</h1>
 
-Catalog of [Necsora](https://necsora.com) components: discover, inspect and compose them through REST and MCP.
+<p align="center">
+  <b>The app store for <a href="https://necsora.com">Necsora</a> components, built for humans and AI agents.</b><br>
+  Discover what exists. Check what fits together. Get a valid <code>application.yaml</code> in minutes.
+</p>
 
-> Status: `experimental` (v0.1). Implements the design specification *Necsora Catalog MCP Server* (milestones M1 to M3).
+<p align="center">
+  <img alt="status" src="https://img.shields.io/badge/status-experimental-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1-blue">
+  <img alt="license" src="https://img.shields.io/badge/license-AGPL--3.0-green">
+  <img alt="interfaces" src="https://img.shields.io/badge/interfaces-REST%20%2B%20MCP-purple">
+</p>
 
-The catalog indexes every released version of every component in the Necsora GitHub organization, validates it with the [Necsora conventions](https://github.com/necsora/conventions), and answers the questions people and agents ask when they build applications: what exists, what each component does, which versions fit together, who publishes an event, and whether an `application.yaml` is complete.
+---
+
+## Why
+
+Building an application out of components raises the same questions again and again:
+
+- 🔎 **What already exists?** Is there a component for identity, notifications, billing?
+- 🧩 **Do these versions work together?** `members` needs `identity ^0.1`, but the newest `notifications` needs `identity ^0.2`.
+- 📡 **Who publishes this event?** And who is waiting for it?
+- ✅ **Is my `application.yaml` complete?** Before you deploy, not after.
+
+The catalog indexes every released version of every component in the Necsora GitHub organization, validates it with the [Necsora conventions](https://github.com/necsora/conventions), and answers all of the above through a REST API and an [MCP](https://modelcontextprotocol.io) server. An agent can go from "I need user sign-up with welcome emails" to a validated application file without a human reading a single manifest.
+
+> Implements the design specification *Necsora Catalog MCP Server* (milestones M1 to M3).
+
+**Contents:** [Quickstart](#quickstart) · [Use from an agent](#use-from-an-agent-mcp) · [How indexing works](#how-indexing-works) · [Configuration](#configuration) · [Development](#development)
 
 ## Quickstart
 
@@ -49,9 +72,31 @@ Without Docker: `make install && make dev`.
 
 Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
 
-A typical composition: `searchComponents` → `getComponent` → `findEventProducers` for the events a component requires → `draftApplication` → fill the `CHANGE_ME` placeholders listed in `todo` → `validateApplication` until `valid` is true.
+### See it in action
+
+> **You:** *I want an app where people sign up and get a welcome email.*
+>
+> **Agent:**
+> 1. `searchComponents` finds `identity` and `notifications`.
+> 2. `findEventProducers` on `com.necsora.identity.user.created` confirms `identity` emits the event `notifications` listens to.
+> 3. `resolveComponents` picks versions that agree with each other.
+> 4. `draftApplication` writes the `application.yaml` and lists the `CHANGE_ME` values to fill in.
+> 5. `validateApplication` confirms it is complete.
+
+The same flow as a recipe: `searchComponents` → `getComponent` → `findEventProducers` for the events a component requires → `draftApplication` → fill the `CHANGE_ME` placeholders listed in `todo` → `validateApplication` until `valid` is true.
 
 ## How indexing works
+
+```mermaid
+flowchart LR
+    GH[GitHub release or tag] -->|webhook, periodic sync, syncCatalog| IDX[Indexer]
+    IDX -->|read component.yaml at the tag| VAL{Valid?}
+    VAL -->|yes| DB[(Postgres: immutable snapshots)]
+    VAL -->|no| REJ[(Rejected, kept with errors)]
+    DB --> API[REST + MCP]
+    IDX -->|version.indexed / version.rejected| BUS{{NATS}}
+    API --> U[People and agents]
+```
 
 1. A GitHub `release` or tag `create` webhook (HMAC-signed), the periodic sync, or `syncCatalog` names a repository.
 2. For each semver tag (`v1.2.3` or `1.2.3`) the indexer reads `component.yaml` at the tag's commit; tags without one are skipped.

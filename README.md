@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/necsora-icon.svg" alt="Necsora" width="72" height="72">
+</p>
+
 <h1 align="center">catalog</h1>
 
 <p align="center">

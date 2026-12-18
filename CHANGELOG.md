@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-19
 
 ### Added
 - Report key: deploy pipelines can authenticate with a long random key instead of an OIDC token. Only its SHA-256 is configured (`CATALOG_REPORT_KEY_SHA256`, several hashes to rotate); the key opens `reportDeployment` and `removeDeployment` and nothing else

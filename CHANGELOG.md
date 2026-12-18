@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Deployments: where a component runs, `test` or `production`. Deploy pipelines record it with `reportDeployment` / `removeDeployment` (new scope `catalog:report`); agents read it with `getDeployments`, which also says whether the deployed version is the latest
+- Cost policy: `getComponent` and `getDeployments` return the `cost` section of the manifest, for the latest and for the deployed version respectively. The section is defined by `necsora-conventions` 0.4.0, which is now the required version
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

@@ -42,7 +42,7 @@ def with_mcp(url, headers, scenario):
     return asyncio.run(main())
 
 
-def test_eleven_tools_with_correct_hints(server, auth):
+def test_fourteen_tools_with_correct_hints(server, auth):
     async def scenario(client):
         return {tool.name: tool for tool in (await client.list_tools()).tools}
 
@@ -55,6 +55,9 @@ def test_eleven_tools_with_correct_hints(server, auth):
         "getContract",
         "findEventProducers",
         "findEventConsumers",
+        "getDeployments",
+        "reportDeployment",
+        "removeDeployment",
         "resolveComponents",
         "validateApplication",
         "draftApplication",
@@ -110,6 +113,37 @@ def test_agent_composes_an_application(server, auth):
 def test_agents_cannot_sync(server, auth):
     async def scenario(client):
         return await client.call_tool("syncCatalog", {"body": {}})
+
+    result = with_mcp(server, auth(auth.READ), scenario)
+    assert result.is_error and result.structured_content["status"] == 403
+
+
+def test_agent_asks_where_a_component_runs(server, auth):
+    """\"Where does identity run?\": the pipeline reports, the agent reads."""
+    import httpx
+
+    base = server.removesuffix("/mcp")
+    reported = httpx.put(
+        f"{base}/v1/components/identity/deployments/production",
+        json={"version": "0.2.0", "url": "https://identity.example.org"},
+        headers=auth("catalog:report"),
+    )
+    assert reported.status_code == 200
+
+    async def scenario(client):
+        return await client.call_tool("getDeployments", {"name": "identity"})
+
+    result = with_mcp(server, auth(auth.READ), scenario)
+    assert result.structured_content["items"][0]["environment"] == "production"
+    assert result.structured_content["items"][0]["url"] == "https://identity.example.org"
+
+
+def test_agents_cannot_report_deployments(server, auth):
+    async def scenario(client):
+        return await client.call_tool(
+            "reportDeployment",
+            {"name": "identity", "environment": "test", "body": {"version": "0.2.0"}},
+        )
 
     result = with_mcp(server, auth(auth.READ), scenario)
     assert result.is_error and result.structured_content["status"] == 403

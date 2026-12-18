@@ -126,6 +126,124 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}/deployments:
+    get:
+      summary: Where a component runs
+      description: The environments (test, production) where the component is deployed, with the version
+        running in each, its URL, whether it is the latest version and the cost policy of that version.
+        An empty list means it is not deployed anywhere the catalog knows of. Requires scope `catalog:read`.
+      operationId: getDeployments
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/components/{name}/deployments/{environment}:
+    put:
+      summary: Record where a component runs
+      description: 'Called by the deploy pipeline after a release: the version now running in the environment
+        replaces the previous one. The version must be a valid indexed version. Requires catalog:report.
+        Requires scope `catalog:report`.'
+      operationId: reportDeployment
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
+      - name: environment
+        in: path
+        required: true
+        schema:
+          enum:
+          - test
+          - production
+          type: string
+          description: Where the component runs
+        description: Where the component runs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentReport'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      summary: Record that a component no longer runs in an environment
+      description: Called when a component is retired from an environment. Requires catalog:report. Requires
+        scope `catalog:report`.
+      operationId: removeDeployment
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+          description: Component name
+        description: Component name
+      - name: environment
+        in: path
+        required: true
+        schema:
+          enum:
+          - test
+          - production
+          type: string
+          description: Where the component runs
+        description: Where the component runs
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /v1/components/{name}/versions:
     get:
       summary: List the versions of a component
@@ -494,10 +612,75 @@ components:
         mcp:
           type: boolean
           default: false
+        cost:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          description: Cost policy of the latest version, as its author declared it
       type: object
       required:
       - name
       - repository
+    DeploymentInfo:
+      properties:
+        environment:
+          type: string
+          enum:
+          - test
+          - production
+        version:
+          type: string
+        url:
+          anyOf:
+          - type: string
+          - type: 'null'
+        upToDate:
+          type: boolean
+          description: True when this is the latest valid version
+        cost:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          description: Cost policy of the deployed version, if it declares one
+        reportedAt:
+          type: string
+          format: date-time
+      type: object
+      required:
+      - environment
+      - version
+      - upToDate
+      - reportedAt
+    DeploymentList:
+      properties:
+        component:
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/DeploymentInfo'
+          type: array
+      type: object
+      required:
+      - component
+      - items
+    DeploymentReport:
+      properties:
+        version:
+          type: string
+          maxLength: 64
+          pattern: ^(latest|(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$
+          description: Exact version
+        url:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          description: Where it is reachable
+      type: object
+      required:
+      - version
     ComponentPage:
       properties:
         items:

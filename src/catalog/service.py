@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import yaml
 from necsora_conventions import best_version, check_application, is_valid_range, satisfies
+from necsora_core import new_ulid
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import VALID, Component, ComponentVersion, Contract, EventLink
+from .models import (
+    ENVIRONMENTS,
+    VALID,
+    Component,
+    ComponentVersion,
+    Contract,
+    Deployment,
+    EventLink,
+)
 
 # Default application resource names by type, used when drafting
 RESOURCE_NAMES = {
@@ -121,6 +131,63 @@ def get_contract(
             return found, contract
     detail = f"{kind} contract" + (f" for {event_type}" if event_type else "")
     raise NotFoundError(f"No {detail} in {name}@{found.version}")
+
+
+def list_deployments(session: Session, name: str) -> list[dict[str, Any]]:
+    """Where a component runs, test before production, with the cost policy of what runs."""
+    component = get_component(session, name)
+    rows = session.scalars(select(Deployment).where(Deployment.component_name == name))
+    manifests = {
+        v.version: v.manifest or {}
+        for v in session.scalars(
+            select(ComponentVersion).where(ComponentVersion.component_name == name)
+        )
+    }
+    order = {env: i for i, env in enumerate(ENVIRONMENTS)}
+    return [
+        {
+            "environment": d.environment,
+            "version": d.version,
+            "url": d.url,
+            "up_to_date": d.version == component.latest_version,
+            "cost": manifests.get(d.version, {}).get("cost"),
+            "reported_at": d.reported_at,
+        }
+        for d in sorted(rows, key=lambda d: order.get(d.environment, len(order)))
+    ]
+
+
+def report_deployment(
+    session: Session, name: str, environment: str, version: str, url: str | None, reporter: str
+) -> Deployment:
+    """Record that ``version`` of a component now runs in ``environment`` (insert or replace)."""
+    found = get_version(session, name, version)  # NotFoundError for an unknown version
+    if found.status != VALID:
+        raise NotFoundError(f"Version {version} of {name} was rejected and cannot be deployed")
+    deployment = session.scalar(
+        select(Deployment).where(
+            Deployment.component_name == name, Deployment.environment == environment
+        )
+    )
+    if deployment is None:
+        deployment = Deployment(id=new_ulid(), component_name=name, environment=environment)
+        session.add(deployment)
+    deployment.version, deployment.url = found.version, url
+    deployment.reported_by, deployment.reported_at = reporter, datetime.now(UTC)
+    session.commit()
+    return deployment
+
+
+def remove_deployment(session: Session, name: str, environment: str) -> None:
+    deployment = session.scalar(
+        select(Deployment).where(
+            Deployment.component_name == name, Deployment.environment == environment
+        )
+    )
+    if deployment is None:
+        raise NotFoundError(f"{name} has no deployment in {environment}")
+    session.delete(deployment)
+    session.commit()
 
 
 def event_participants(session: Session, event_type: str, role: str) -> list[dict[str, Any]]:

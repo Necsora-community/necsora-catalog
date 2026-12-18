@@ -23,6 +23,7 @@ router = APIRouter()
 
 CanRead = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:read"))]
 CanAdmin = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:admin"))]
+CanReport = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:report"))]
 SessionDep = Annotated[Session, Depends(get_session)]
 
 NAME = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -34,6 +35,7 @@ READ_ONLY = {"x-necsora-read-only": True}
 _CLAUSE = r"(\^|~|>=|<=|>|<|=)?(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}(-[0-9A-Za-z.-]+)?"
 RANGE = rf"^(|latest|{_CLAUSE}( {_CLAUSE})*)$"
 
+Environment = Annotated[Literal["test", "production"], Path(description="Where the component runs")]
 ComponentName = Annotated[str, Path(pattern=NAME, max_length=40, description="Component name")]
 VersionParam = Annotated[
     str, Path(pattern=VERSION, max_length=64, description="Exact version, or `latest`")
@@ -85,6 +87,37 @@ class ComponentDetail(ComponentSummary):
     required_components: list[dict[str, str]] = []
     required_resources: list[dict[str, str]] = []
     mcp: bool = False
+    cost: dict[str, Any] | None = Field(
+        default=None, description="Cost policy of the latest version, as its author declared it"
+    )
+
+
+class DeploymentInfo(CamelModel):
+    environment: Literal["test", "production"]
+    version: str
+    url: str | None = None
+    up_to_date: bool = Field(description="True when this is the latest valid version")
+    cost: dict[str, Any] | None = Field(
+        default=None, description="Cost policy of the deployed version, if it declares one"
+    )
+    reported_at: datetime
+
+
+class DeploymentList(CamelModel):
+    component: str
+    items: list[DeploymentInfo]
+
+
+class DeploymentReport(CamelModel):
+    version: str = Field(pattern=VERSION, max_length=64, description="Exact version")
+    url: str | None = Field(default=None, max_length=300, description="Where it is reachable")
+
+    @field_validator("version")
+    @classmethod
+    def _exact(cls, value: str) -> str:
+        if value == "latest":
+            raise ValueError("must be an exact version, not latest")
+        return value
 
 
 class VersionInfo(CamelModel):
@@ -247,6 +280,7 @@ def _detail(session: Session, component: Component) -> ComponentDetail:
             {"name": r["name"], "type": r["type"]} for r in requires.get("resources", [])
         ],
         mcp=bool(provides.get("mcp", {}).get("enabled", False)),
+        cost=manifest.get("cost"),
     )
 
 
@@ -324,6 +358,23 @@ def list_component_versions(
     except service.NotFoundError as exc:
         raise _not_found(exc) from exc
     return VersionList(component=name, items=[VersionInfo.model_validate(v) for v in versions])
+
+
+@router.get(
+    "/components/{name}/deployments",
+    response_model=DeploymentList,
+    operation_id="getDeployments",
+    summary="Where a component runs",
+    description="The environments (test, production) where the component is deployed, with the "
+    "version running in each, its URL, whether it is the latest version and the cost policy of "
+    "that version. An empty list means it is not deployed anywhere the catalog knows of.",
+)
+def get_deployments(name: ComponentName, principal: CanRead, session: SessionDep) -> DeploymentList:
+    try:
+        items = service.list_deployments(session, name)
+    except service.NotFoundError as exc:
+        raise _not_found(exc) from exc
+    return DeploymentList(component=name, items=[DeploymentInfo(**i) for i in items])
 
 
 @router.get(
@@ -472,6 +523,55 @@ def draft_application(body: DraftRequest, principal: CanRead, session: SessionDe
     )
     result["conflicts"] = [Conflict.model_validate(c) for c in result["conflicts"]]
     return DraftResponse(**result)
+
+
+# ---------------------------------------------------------------------- deployments
+
+
+@router.put(
+    "/components/{name}/deployments/{environment}",
+    response_model=DeploymentInfo,
+    operation_id="reportDeployment",
+    summary="Record where a component runs",
+    description="Called by the deploy pipeline after a release: the version now running in the "
+    "environment replaces the previous one. The version must be a valid indexed version. "
+    "Requires catalog:report.",
+)
+def report_deployment(
+    name: ComponentName,
+    environment: Environment,
+    body: DeploymentReport,
+    principal: CanReport,
+    session: SessionDep,
+) -> DeploymentInfo:
+    try:
+        service.report_deployment(
+            session, name, environment, body.version, body.url, principal.subject
+        )
+        items = service.list_deployments(session, name)
+    except service.NotFoundError as exc:
+        raise _not_found(exc) from exc
+    logger.info(
+        "Deployment reported",
+        extra={"component": name, "environment": environment, "version": body.version},
+    )
+    return DeploymentInfo(**next(i for i in items if i["environment"] == environment))
+
+
+@router.delete(
+    "/components/{name}/deployments/{environment}",
+    status_code=204,
+    operation_id="removeDeployment",
+    summary="Record that a component no longer runs in an environment",
+    description="Called when a component is retired from an environment. Requires catalog:report.",
+)
+def remove_deployment(
+    name: ComponentName, environment: Environment, principal: CanReport, session: SessionDep
+) -> None:
+    try:
+        service.remove_deployment(session, name, environment)
+    except service.NotFoundError as exc:
+        raise _not_found(exc) from exc
 
 
 # ---------------------------------------------------------------------- admin

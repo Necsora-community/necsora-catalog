@@ -5,7 +5,7 @@ from catalog.db import run_migrations
 
 def test_migrations_create_tables(client):
     tables = set(inspect(client.app.state.engine).get_table_names())
-    expected = {"components", "versions", "contracts", "operations", "event_links"}
+    expected = {"components", "versions", "contracts", "operations", "event_links", "deployments"}
     assert expected | {"outbox", "processed_events", "alembic_version"} <= tables
 
 
@@ -14,4 +14,4 @@ def test_migrations_are_idempotent(client):
     run_migrations(engine)  # already applied at startup: must be a no-op
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0002"
+    assert version == "0003"

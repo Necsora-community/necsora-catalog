@@ -67,12 +67,15 @@ Without Docker: `make install && make dev`.
 | `getContract` | `GET /v1/components/{name}/versions/{version}/contracts/{kind}` | OpenAPI, AsyncAPI or an event schema |
 | `findEventProducers` | `GET /v1/events/{event_type}/producers` | Who publishes an event |
 | `findEventConsumers` | `GET /v1/events/{event_type}/consumers` | Who consumes it, and whether they require it |
+| `getDeployments` | `GET /v1/components/{name}/deployments` | Where a component runs (test, production), which version, and its cost policy |
 | `resolveComponents` | `POST /v1/resolutions` | Compatible versions for a set of components, or the conflicts |
 | `validateApplication` | `POST /v1/applications/validations` | Check an `application.yaml` against published versions |
 | `draftApplication` | `POST /v1/applications/drafts` | Build an `application.yaml` from a list of components |
 | `syncCatalog` | `POST /v1/syncs` | Re-index (requires `catalog:admin`) |
 
-Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
+Deploy pipelines (not agents) record where components run with `reportDeployment` (`PUT /v1/components/{name}/deployments/{environment}`, `environment` is `test` or `production`) and `removeDeployment`; both need `catalog:report`. The catalog stores the latest report per component and environment.
+
+Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every query tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
 
 ### See it in action
 

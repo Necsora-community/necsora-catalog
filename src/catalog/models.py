@@ -118,3 +118,29 @@ class EventLink(Base):
     event_type: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(10))  # provides | consumes
     required: Mapped[bool] = mapped_column(default=False)
+
+
+ENVIRONMENTS = ("test", "production")
+
+
+class Deployment(Base):
+    """Where a component runs: the version currently deployed in one environment.
+
+    Mutable, unlike the version snapshots: a deploy pipeline overwrites it with each release
+    (one row per component and environment) and removes it when the component is retired.
+    """
+
+    __tablename__ = "deployments"
+    __table_args__ = (
+        UniqueConstraint("component_name", "environment", name="uq_deployments_component_env"),
+    )
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    component_name: Mapped[str] = mapped_column(
+        ForeignKey("components.name", ondelete="CASCADE"), index=True
+    )
+    environment: Mapped[str] = mapped_column(String(20))  # one of ENVIRONMENTS
+    version: Mapped[str] = mapped_column(String(64))
+    url: Mapped[str | None] = mapped_column(String(300))
+    reported_by: Mapped[str] = mapped_column(String(200))
+    reported_at: Mapped[datetime] = mapped_column(UTCDateTime())

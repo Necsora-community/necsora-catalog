@@ -70,15 +70,19 @@ security:
   scopes:
     - catalog:read
     - catalog:admin
+    - catalog:report
   tenancy: single
 
 agent:
   summary: >
     Use the catalog to find which Necsora components exist, what each one does and does not
     do, which versions are compatible, which component publishes or consumes an event, and to
-    draft and validate an application.yaml. It is read-only for agents: it never deploys or
-    changes components.
+    draft and validate an application.yaml, and where a component runs (test or production)
+    and what it costs to use. It is read-only for agents: it never deploys or changes components;
+    deploy pipelines report deployments to it.
   examples:
     - "Find a component that sends email notifications"
     - "Which component publishes com.necsora.identity.user.created?"
+    - "Where does identity run, in test or in production?"
+    - "What is the cost policy of notifications?"
     - "Draft an application with members and notifications, then validate it"

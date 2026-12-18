@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from necsora_conventions import is_valid_range
-from necsora_core import NotFound, Principal, require_scopes
+from necsora_core import Forbidden, NotFound, Principal, context, get_principal, require_scopes
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 from sqlalchemy.orm import Session
@@ -23,7 +26,35 @@ router = APIRouter()
 
 CanRead = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:read"))]
 CanAdmin = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:admin"))]
-CanReport = Annotated[Principal, Depends(require_scopes(f"{COMPONENT}:report"))]
+REPORT_SCOPE = f"{COMPONENT}:report"
+_bearer = HTTPBearer(auto_error=False, description="OIDC access token or report key")
+
+
+async def report_principal(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Principal:
+    """Deploy pipelines: a report key (only its SHA-256 is configured), or an OIDC token with
+    scope catalog:report. The key opens the deployment endpoints and nothing else."""
+    hashes: tuple[str, ...] = request.app.state.report_key_hashes
+    if hashes and credentials is not None and credentials.scheme.lower() == "bearer":
+        digest = hashlib.sha256(credentials.credentials.encode()).hexdigest()
+        if any(hmac.compare_digest(digest, known) for known in hashes):
+            principal = Principal(
+                subject=f"report-key:{digest[:8]}",
+                tenant_id="default",
+                scopes=frozenset({REPORT_SCOPE}),
+            )
+            context.tenant_id.set(principal.tenant_id)
+            request.state.principal = principal
+            return principal
+    principal = await get_principal(request, credentials)
+    if not principal.has_scopes([REPORT_SCOPE]):
+        raise Forbidden("Missing required scopes", requiredScopes=[REPORT_SCOPE])
+    return principal
+
+
+CanReport = Annotated[Principal, Depends(report_principal)]
 SessionDep = Annotated[Session, Depends(get_session)]
 
 NAME = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -535,7 +566,7 @@ def draft_application(body: DraftRequest, principal: CanRead, session: SessionDe
     summary="Record where a component runs",
     description="Called by the deploy pipeline after a release: the version now running in the "
     "environment replaces the previous one. The version must be a valid indexed version. "
-    "Requires catalog:report.",
+    "Requires catalog:report (OIDC scope, or the report key of a pipeline).",
 )
 def report_deployment(
     name: ComponentName,
@@ -563,7 +594,8 @@ def report_deployment(
     status_code=204,
     operation_id="removeDeployment",
     summary="Record that a component no longer runs in an environment",
-    description="Called when a component is retired from an environment. Requires catalog:report.",
+    description="Called when a component is retired from an environment. Requires "
+    "catalog:report (OIDC scope, or the report key of a pipeline).",
 )
 def remove_deployment(
     name: ComponentName, environment: Environment, principal: CanReport, session: SessionDep

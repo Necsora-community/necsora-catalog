@@ -58,6 +58,8 @@ config:
   - name: CATALOG_WEBHOOK_SECRET
     description: Secret of the GitHub webhook; unset disables the webhook
     secret: true
+  - name: CATALOG_REPORT_KEY_SHA256
+    description: SHA-256 (hex) of the key deploy pipelines use to report deployments, comma-separated to rotate; unset disables key authentication
   - name: CATALOG_SYNC_INTERVAL
     description: Seconds between full syncs; 0 disables periodic sync
     default: 86400

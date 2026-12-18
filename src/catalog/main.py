@@ -52,6 +52,7 @@ def make_source(settings: Settings) -> ComponentSource:
 
 def build_app(settings: Settings | None = None, source: ComponentSource | None = None) -> FastAPI:
     settings = settings or Settings()
+    settings.check_report_keys()
     source = source or make_source(settings)
     engine = make_engine(settings.db_url, SCHEMA)
     session_factory = sessionmaker(engine, expire_on_commit=False)
@@ -106,6 +107,7 @@ def build_app(settings: Settings | None = None, source: ComponentSource | None =
         mcp=True,
         mcp_instructions=INSTRUCTIONS,
     )
+    app.state.report_key_hashes = settings.report_key_hashes
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.bus = bus

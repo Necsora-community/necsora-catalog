@@ -21,6 +21,17 @@ curl https://<CATALOG_DOMAIN>/health
 
 The first start applies the database migrations and indexes the organization.
 
+## Pipeline key
+
+Pipelines report where each component runs with a key that opens only the two deployment write endpoints.
+
+```bash
+KEY=$(openssl rand -hex 32)                              # keep it: it is the pipeline secret
+echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1       # put this hash in CATALOG_REPORT_KEY_SHA256
+```
+
+Store `$KEY` as the secret `CATALOG_REPORT_KEY` of the component repositories (or of the organization) and call the `report-deployment` workflow with `catalog-token: ${{ secrets.CATALOG_REPORT_KEY }}`. To rotate, set both hashes separated by a comma, move the pipelines to the new key, then remove the old hash and restart.
+
 ## GitHub webhook
 
 In the organization settings add a webhook to `https://<CATALOG_DOMAIN>/webhooks/github`, content type `application/json`, the secret of `CATALOG_WEBHOOK_SECRET`, events **Releases** and **Branch or tag creation**. Without it the catalog only syncs once a day (`CATALOG_SYNC_INTERVAL`).

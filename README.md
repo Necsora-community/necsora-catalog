@@ -73,7 +73,7 @@ Without Docker: `make install && make dev`.
 | `draftApplication` | `POST /v1/applications/drafts` | Build an `application.yaml` from a list of components |
 | `syncCatalog` | `POST /v1/syncs` | Re-index (requires `catalog:admin`) |
 
-Deploy pipelines (not agents) record where components run with `reportDeployment` (`PUT /v1/components/{name}/deployments/{environment}`, `environment` is `test` or `production`) and `removeDeployment`; both need `catalog:report`. The catalog stores the latest report per component and environment.
+Deploy pipelines (not agents) record where components run with `reportDeployment` (`PUT /v1/components/{name}/deployments/{environment}`, `environment` is `test` or `production`) and `removeDeployment`; both need `catalog:report`. The catalog stores the latest report per component and environment. Pipelines authenticate with a report key (see [Report key](#report-key)) or with an OIDC token with scope `catalog:report`.
 
 Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every query tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
 
@@ -125,9 +125,21 @@ flowchart LR
 | `CATALOG_GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise |
 | `CATALOG_LOCAL_PATH` | — | Folder `<repository>/<tag>/<files>` (with `local`) |
 | `CATALOG_WEBHOOK_SECRET` | — | Secret of the GitHub webhook; unset disables `/webhooks/github` |
+| `CATALOG_REPORT_KEY_SHA256` | — | SHA-256 of the key deploy pipelines send as bearer token to report deployments; comma-separated to rotate; unset disables it |
 | `CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
 | `CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
 | `CATALOG_MIGRATE_ON_START` | `true` | Apply migrations at startup |
+
+### Report key
+
+A deploy pipeline reports with a long random key, sent as `Authorization: Bearer <key>`. The key opens only `reportDeployment` and `removeDeployment`: not the queries, not `syncCatalog`. The catalog stores only its hash:
+
+```bash
+KEY=$(openssl rand -hex 32)                         # the secret of the pipeline
+echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1  # CATALOG_REPORT_KEY_SHA256, on the server
+```
+
+To rotate it, list both hashes separated by a comma, move the pipelines to the new key, then drop the old hash.
 
 ### GitHub webhook
 

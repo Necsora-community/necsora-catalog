@@ -162,7 +162,7 @@ paths:
     put:
       summary: Record where a component runs
       description: 'Called by the deploy pipeline after a release: the version now running in the environment
-        replaces the previous one. The version must be a valid indexed version. Requires catalog:report.
+        replaces the previous one. The version must be a valid indexed version. Requires catalog:report (OIDC scope, or the report key of a pipeline).
         Requires scope `catalog:report`.'
       operationId: reportDeployment
       parameters:
@@ -210,7 +210,7 @@ paths:
           $ref: '#/components/responses/ValidationError'
     delete:
       summary: Record that a component no longer runs in an environment
-      description: Called when a component is retired from an environment. Requires catalog:report. Requires
+      description: Called when a component is retired from an environment. Requires catalog:report (OIDC scope, or the report key of a pipeline). Requires
         scope `catalog:report`.
       operationId: removeDeployment
       parameters:

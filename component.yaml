@@ -5,7 +5,7 @@ metadata:
   version: 0.1.0
   description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
   license: AGPL-3.0-only
-  repository: https://github.com/necsora-community/necsora-catalog
+  repository: https://github.com/Necsora-community/necsora-catalog
   maintainers:
     - name: "Necsora Technical Team"
       email: info@necsora.com

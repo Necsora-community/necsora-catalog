@@ -1,0 +1,60 @@
+# Production: catalog + Postgres + Caddy (automatic HTTPS), on a single server.
+# Setup: see deploy/README.md.
+services:
+  catalog:
+    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.1.0}
+    restart: unless-stopped
+    environment:
+      DB_URL: postgresql://catalog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/catalog
+      AUTH_MODE: oidc
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?set OIDC_ISSUER_URL}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-catalog}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      CATALOG_SOURCE: github
+      CATALOG_GITHUB_ORG: ${CATALOG_GITHUB_ORG:-Necsora-community}
+      CATALOG_GITHUB_TOKEN: ${CATALOG_GITHUB_TOKEN:-}
+      CATALOG_WEBHOOK_SECRET: ${CATALOG_WEBHOOK_SECRET:-}
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    # No published port: only Caddy reaches the catalog.
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: catalog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog"]
+      interval: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CATALOG_DOMAIN: ${CATALOG_DOMAIN:?set CATALOG_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [catalog]
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

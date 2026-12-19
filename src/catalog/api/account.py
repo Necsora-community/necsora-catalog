@@ -1,0 +1,174 @@
+"""Account page and its API: not part of the public contract (no OpenAPI, no MCP tools).
+
+An agent can never create tokens: only a person with a Clerk session can.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from necsora_core import Forbidden, NotFound
+from necsora_core.errors import Unauthorized
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from .. import account_page, accounts
+from ..db import get_session
+from ..models import User, UserToken
+
+router = APIRouter(prefix="/account")
+_bearer = HTTPBearer(auto_error=False, description="Clerk session token")
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+
+class Me(Out):
+    id: str
+    email: str
+    first_name: str | None
+    last_name: str | None
+    role: str
+    status: str
+
+
+class TokenInfo(Out):
+    id: str
+    name: str
+    prefix: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class TokenCreated(TokenInfo):
+    token: str
+
+
+class TokenList(Out):
+    items: list[TokenInfo]
+
+
+class UserList(Out):
+    items: list[Me]
+
+
+class NewToken(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    days: int | None = Field(default=None, ge=1)
+
+
+class UserUpdate(BaseModel):
+    status: Literal["active", "disabled"] | None = None
+    role: Literal["user", "admin"] | None = None
+
+
+def _enabled(request: Request) -> str:
+    key = request.app.state.settings.necsora_catalog_clerk_publishable_key
+    if not key:
+        raise NotFound("The account page is not enabled")
+    return key
+
+
+@router.get("", include_in_schema=False, response_class=HTMLResponse)
+def page(request: Request) -> HTMLResponse:
+    settings = request.app.state.settings
+    html = account_page.render(_enabled(request), settings.necsora_catalog_token_default_days)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+async def current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    session: SessionDep,
+) -> User:
+    _enabled(request)
+    verifier: accounts.SessionVerifier | None = request.app.state.session_verifier
+    if verifier is None or credentials is None or credentials.scheme.lower() != "bearer":
+        raise Unauthorized("Sign in first")
+    identity = await run_in_threadpool(verifier.verify, credentials.credentials)
+    settings = request.app.state.settings
+    return await run_in_threadpool(
+        accounts.sign_in,
+        session,
+        identity,
+        admin_emails=settings.admin_emails,
+        require_approval=settings.necsora_catalog_require_approval,
+    )
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def current_admin(user: CurrentUser) -> User:
+    if user.role != "admin" or user.status != "active":
+        raise Forbidden("Administrators only")
+    return user
+
+
+CurrentAdmin = Annotated[User, Depends(current_admin)]
+
+
+@router.get("/api/me", include_in_schema=False)
+def me(user: CurrentUser) -> Me:
+    return Me.model_validate(user)
+
+
+@router.get("/api/tokens", include_in_schema=False)
+def list_tokens(user: CurrentUser, session: SessionDep) -> TokenList:
+    rows = session.scalars(
+        select(UserToken).where(UserToken.user_id == user.id).order_by(UserToken.id.desc())
+    )
+    return TokenList(items=[TokenInfo.model_validate(r) for r in rows])
+
+
+@router.post("/api/tokens", include_in_schema=False, status_code=201)
+def create_token(
+    body: NewToken, user: CurrentUser, session: SessionDep, request: Request
+) -> TokenCreated:
+    settings = request.app.state.settings
+    row, token = accounts.create_token(
+        session,
+        user,
+        name=body.name.strip(),
+        days=body.days or settings.necsora_catalog_token_default_days,
+        max_days=settings.necsora_catalog_token_max_days,
+    )
+    return TokenCreated(**TokenInfo.model_validate(row).model_dump(), token=token)
+
+
+@router.delete("/api/tokens/{token_id}", include_in_schema=False, status_code=204)
+def revoke_token(token_id: str, user: CurrentUser, session: SessionDep) -> Response:
+    accounts.revoke_token(session, user, token_id)
+    return Response(status_code=204)
+
+
+@router.get("/api/users", include_in_schema=False)
+def list_users(admin: CurrentAdmin, session: SessionDep) -> UserList:
+    rows = session.scalars(select(User).order_by(User.created_at))
+    return UserList(items=[Me.model_validate(u) for u in rows])
+
+
+@router.patch("/api/users/{user_id}", include_in_schema=False)
+def update_user(user_id: str, body: UserUpdate, admin: CurrentAdmin, session: SessionDep) -> Me:
+    user = session.get(User, user_id)
+    if user is None:
+        raise NotFound("User not found")
+    if user.id == admin.id:
+        raise Forbidden("You cannot change your own role or status")
+    if body.status is not None:
+        user.status = body.status
+    if body.role is not None:
+        user.role = body.role
+    session.commit()
+    return Me.model_validate(user)

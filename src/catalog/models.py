@@ -144,3 +144,45 @@ class Deployment(Base):
     url: Mapped[str | None] = mapped_column(String(300))
     reported_by: Mapped[str] = mapped_column(String(200))
     reported_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
+USER_ROLES = ("user", "admin")
+USER_STATUSES = ("pending", "active", "disabled")
+
+
+class User(Base):
+    """A person registered through the account page (sign-up and sign-in are done by Clerk)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    clerk_user_id: Mapped[str] = mapped_column(String(100), unique=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(10), default="user")  # one of USER_ROLES
+    status: Mapped[str] = mapped_column(String(10))  # one of USER_STATUSES
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    tokens: Mapped[list["UserToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserToken(Base):
+    """A read-only access token an agent uses on behalf of a user. Only its hash is stored."""
+
+    __tablename__ = "user_tokens"
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    prefix: Mapped[str] = mapped_column(String(16))  # first characters, to recognise it in a list
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    user: Mapped[User] = relationship(back_populates="tokens")

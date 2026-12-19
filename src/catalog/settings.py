@@ -44,6 +44,25 @@ class Settings(ComponentSettings):
         description="SHA-256 (hex) of the key deploy pipelines use to report deployments, "
         "comma-separated to rotate keys; unset disables key authentication",
     )
+    necsora_catalog_clerk_publishable_key: str | None = Field(
+        default=None,
+        description="Clerk publishable key (pk_...) of the instance that signs people in; "
+        "unset disables the account page. OIDC_ISSUER_URL must be the same instance",
+    )
+    necsora_catalog_public_url: str | None = Field(
+        default=None,
+        description="Public origin of the catalog (https://catalog.example.com): the only "
+        "origin whose Clerk sessions the account API accepts",
+    )
+    necsora_catalog_admin_emails: str | None = Field(
+        default=None,
+        description="Comma-separated emails that become active administrators when they sign in",
+    )
+    necsora_catalog_require_approval: bool = Field(
+        default=True, description="New users wait for an administrator to approve them"
+    )
+    necsora_catalog_token_default_days: int = Field(default=90, ge=1)
+    necsora_catalog_token_max_days: int = Field(default=365, ge=1)
     necsora_catalog_sync_on_start: bool = Field(
         default=True, description="Run a full sync at startup"
     )
@@ -56,6 +75,11 @@ class Settings(ComponentSettings):
     def report_key_hashes(self) -> tuple[str, ...]:
         raw = self.necsora_catalog_report_key_sha256 or ""
         return tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+
+    @property
+    def admin_emails(self) -> frozenset[str]:
+        raw = self.necsora_catalog_admin_emails or ""
+        return frozenset(e.strip().lower() for e in raw.split(",") if e.strip())
 
     def check_report_keys(self) -> None:
         for digest in self.report_key_hashes:

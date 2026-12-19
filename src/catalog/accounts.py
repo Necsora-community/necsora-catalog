@@ -1,0 +1,201 @@
+"""People and their agent tokens.
+
+People sign up and sign in with Clerk (on the account page). The catalog keeps its own record
+of each person and issues read-only tokens that an agent presents on the person's behalf.
+Only the SHA-256 of a token is stored.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+from fastapi import FastAPI
+from necsora_core import Forbidden, NotFound, Principal, new_ulid
+from necsora_core.errors import Unauthorized
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from . import COMPONENT
+from .models import User, UserToken
+
+TOKEN_PREFIX = "ncat_"
+READ_SCOPE = f"{COMPONENT}:read"
+LAST_USED_RESOLUTION = timedelta(minutes=5)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_token() -> str:
+    return TOKEN_PREFIX + secrets.token_urlsafe(32)
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class SessionIdentity:
+    """What a verified Clerk session says about the person."""
+
+    clerk_user_id: str
+    email: str
+    first_name: str | None
+    last_name: str | None
+
+
+class SessionVerifier:
+    """Verifies Clerk session tokens (signature, issuer, expiry, authorized party)."""
+
+    def __init__(self, *, issuer: str, key_resolver: Any, origin: str | None) -> None:
+        self.issuer = issuer
+        self.key_resolver = key_resolver
+        self.origin = origin.rstrip("/") if origin else None
+
+    def verify(self, token: str) -> SessionIdentity:
+        try:
+            key = self.key_resolver(token)
+            claims = jwt.decode(
+                token,
+                key,
+                algorithms=["RS256", "ES256", "EdDSA"],
+                issuer=self.issuer,
+                leeway=30,
+                options={"require": ["exp", "iss", "sub"], "verify_aud": False},
+            )
+        except jwt.ExpiredSignatureError as exc:
+            raise Unauthorized("The session has expired: sign in again") from exc
+        except (jwt.PyJWTError, jwt.PyJWKClientError) as exc:
+            raise Unauthorized("The session is not valid") from exc
+        azp = claims.get("azp")
+        if self.origin and azp and azp.rstrip("/") != self.origin:
+            raise Unauthorized("The session was issued for another site")
+        email = claims.get("email")
+        if not isinstance(email, str) or "@" not in email:
+            raise Forbidden(
+                "The session carries no email: add the email claim to the Clerk session token"
+            )
+        if claims.get("email_verified") is False:
+            raise Forbidden("The email address is not verified")
+        return SessionIdentity(
+            clerk_user_id=claims["sub"],
+            email=email.strip().lower(),
+            first_name=_text(claims.get("first_name")),
+            last_name=_text(claims.get("last_name")),
+        )
+
+
+def _text(value: Any) -> str | None:
+    return value.strip()[:100] or None if isinstance(value, str) else None
+
+
+def sign_in(
+    session: Session,
+    identity: SessionIdentity,
+    *,
+    admin_emails: frozenset[str],
+    require_approval: bool,
+) -> User:
+    """Create the person on first sign-in, refresh their details afterwards."""
+    user = session.scalar(select(User).where(User.clerk_user_id == identity.clerk_user_id))
+    is_admin = identity.email in admin_emails
+    if user is None:
+        user = User(
+            id=new_ulid(),
+            clerk_user_id=identity.clerk_user_id,
+            email=identity.email,
+            role="admin" if is_admin else "user",
+            status="active" if is_admin or not require_approval else "pending",
+            created_at=now(),
+        )
+        session.add(user)
+    user.email = identity.email
+    user.first_name = identity.first_name
+    user.last_name = identity.last_name
+    if is_admin and user.status != "disabled":
+        user.role, user.status = "admin", "active"
+    user.last_login_at = now()
+    session.commit()
+    return user
+
+
+def create_token(
+    session: Session, user: User, *, name: str, days: int, max_days: int
+) -> tuple[UserToken, str]:
+    if user.status != "active":
+        raise Forbidden("Your account is not active yet")
+    if not 1 <= days <= max_days:
+        raise Forbidden(f"A token lasts between 1 and {max_days} days")
+    token = new_token()
+    row = UserToken(
+        id=new_ulid(),
+        user_id=user.id,
+        name=name,
+        prefix=token[: len(TOKEN_PREFIX) + 4],
+        token_hash=hash_token(token),
+        created_at=now(),
+        expires_at=now() + timedelta(days=days),
+    )
+    session.add(row)
+    session.commit()
+    return row, token
+
+
+def revoke_token(session: Session, user: User, token_id: str, *, as_admin: bool = False) -> None:
+    row = session.get(UserToken, token_id)
+    if row is None or (row.user_id != user.id and not as_admin):
+        raise NotFound("Token not found")
+    if row.revoked_at is None:
+        row.revoked_at = now()
+        session.commit()
+
+
+class UserTokenVerifier:
+    """Accepts agent tokens issued by the catalog, and hands anything else to the OIDC verifier.
+
+    It replaces ``app.state.token_verifier``, so it protects the REST API and the MCP endpoint
+    alike. An agent token only ever carries the read scope.
+    """
+
+    def __init__(self, inner: Any, session_factory: sessionmaker[Session]) -> None:
+        self.inner = inner
+        self.session_factory = session_factory
+
+    def verify(self, token: str) -> Principal:
+        if not token.startswith(TOKEN_PREFIX):
+            return self.inner.verify(token)
+        with self.session_factory() as session:
+            row = session.scalar(select(UserToken).where(UserToken.token_hash == hash_token(token)))
+            moment = now()
+            if row is None or row.revoked_at is not None:
+                raise Unauthorized("The token is not valid")
+            if row.expires_at <= moment:
+                raise Unauthorized("The token has expired")
+            user = row.user
+            if user.status != "active":
+                raise Unauthorized("The account is not active")
+            if row.last_used_at is None or moment - row.last_used_at > LAST_USED_RESOLUTION:
+                row.last_used_at = moment
+                session.commit()
+            return Principal(
+                subject=f"user:{user.id}",
+                tenant_id="default",
+                scopes=frozenset({READ_SCOPE}),
+                claims={"email": user.email, "token": row.name, "token_id": row.id},
+            )
+
+
+def attach(app: FastAPI) -> None:
+    """Make the app accept agent tokens (a no-op when authentication is off)."""
+    verifier = app.state.token_verifier
+    if verifier is None:
+        return
+    if isinstance(verifier, UserTokenVerifier):
+        verifier = verifier.inner
+    app.state.token_verifier = UserTokenVerifier(verifier, app.state.session_factory)

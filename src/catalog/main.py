@@ -12,13 +12,23 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from necsora_core import create_app
+from necsora_core.auth import _JwksResolver
 from necsora_core.events import EventBus, broker_from_url
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from . import COMPONENT, DESCRIPTION, MULTI_TENANT, SCHEMA, __version__, handlers, webhook
-from .api import routes
+from . import (
+    COMPONENT,
+    DESCRIPTION,
+    MULTI_TENANT,
+    SCHEMA,
+    __version__,
+    accounts,
+    handlers,
+    webhook,
+)
+from .api import account, routes
 from .db import make_engine, run_migrations
 from .indexer import Indexer
 from .models import event_tables
@@ -113,6 +123,15 @@ def build_app(settings: Settings | None = None, source: ComponentSource | None =
     app.state.bus = bus
     app.state.indexer = indexer
     app.state.source = source
+    accounts.attach(app)
+    app.state.session_verifier = None
+    if settings.necsora_catalog_clerk_publishable_key and settings.oidc_issuer_url:
+        app.state.session_verifier = accounts.SessionVerifier(
+            issuer=settings.oidc_issuer_url,
+            key_resolver=_JwksResolver(settings.oidc_issuer_url, settings.oidc_jwks_url),
+            origin=settings.necsora_catalog_public_url,
+        )
     app.include_router(routes.router, prefix="/v1", tags=["catalog"])
+    app.include_router(account.router)
     app.include_router(webhook.router)
     return app

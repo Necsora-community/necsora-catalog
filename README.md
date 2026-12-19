@@ -126,6 +126,11 @@ flowchart LR
 | `NECSORA_CATALOG_LOCAL_PATH` | — | Folder `<repository>/<tag>/<files>` (with `local`) |
 | `NECSORA_CATALOG_WEBHOOK_SECRET` | — | Secret of the GitHub webhook; unset disables `/webhooks/github` |
 | `NECSORA_CATALOG_REPORT_KEY_SHA256` | — | SHA-256 of the key deploy pipelines send as bearer token to report deployments; comma-separated to rotate; unset disables it |
+| `NECSORA_CATALOG_CLERK_PUBLISHABLE_KEY` | — | Clerk publishable key (`pk_...`) of the instance `OIDC_ISSUER_URL` points to; unset disables the account page |
+| `NECSORA_CATALOG_PUBLIC_URL` | — | Public origin of the catalog; the account API accepts only sessions issued for it |
+| `NECSORA_CATALOG_ADMIN_EMAILS` | — | Comma-separated emails that become active administrators at first sign-in |
+| `NECSORA_CATALOG_REQUIRE_APPROVAL` | `true` | New people wait for an administrator to approve them |
+| `NECSORA_CATALOG_TOKEN_DEFAULT_DAYS`, `NECSORA_CATALOG_TOKEN_MAX_DAYS` | `90`, `365` | Lifetime of an agent token |
 | `NECSORA_CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
 | `NECSORA_CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
 | `NECSORA_CATALOG_MIGRATE_ON_START` | `true` | Apply migrations at startup |
@@ -140,6 +145,22 @@ echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1  # NECSORA_CATALOG_REPORT_K
 ```
 
 To rotate it, list both hashes separated by a comma, move the pipelines to the new key, then drop the old hash.
+
+### People and agent tokens
+
+Agents read the catalog with a token that belongs to a person. People register and sign in on `/account` (Clerk shows the sign-up form and verifies the email); the catalog keeps its own record of each person (name, email, role, status) and issues tokens from the same page:
+
+1. Someone registers on `/account`. With `NECSORA_CATALOG_REQUIRE_APPROVAL=true` they stay `pending` until an administrator approves them on the same page. The emails in `NECSORA_CATALOG_ADMIN_EMAILS` become active administrators at first sign-in.
+2. An active person creates a token for each agent (name, lifetime) and copies it: it is shown once, only its SHA-256 is stored.
+3. The agent sends `Authorization: Bearer ncat_...` to the REST API and to `/mcp`. The token is read-only (scope `necsora-catalog:read`), expires, and can be revoked; disabling the person stops all their tokens at once.
+
+Agents cannot create tokens: `/account/api` accepts only a Clerk session. These routes are not part of the public contract (no OpenAPI, no MCP tools).
+
+Clerk setup (once): in the Clerk dashboard require email verification and the first and last name at sign-up, and add these claims under *Sessions → Customize session token*, because the catalog reads the person's details from the session and never calls Clerk with a secret key:
+
+```json
+{ "email": "{{user.primary_email_address}}", "first_name": "{{user.first_name}}", "last_name": "{{user.last_name}}" }
+```
 
 ### GitHub webhook
 

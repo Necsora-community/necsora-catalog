@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-19
+
+### Added
+- People and agent tokens. A person registers and signs in on `/account` (Clerk handles the form and the email verification); the catalog stores them in the new `users` table and, once an administrator has approved them, lets them create read-only tokens (`ncat_...`) for their agents. Tokens expire (90 days by default, 365 at most), can be revoked, and stop working when the person is disabled. They are accepted by the REST API and by `/mcp`, and only for reading
+- Administrators approve or disable people on the same page. Emails in `NECSORA_CATALOG_ADMIN_EMAILS` become administrators at first sign-in
+- New settings: `NECSORA_CATALOG_CLERK_PUBLISHABLE_KEY`, `NECSORA_CATALOG_PUBLIC_URL`, `NECSORA_CATALOG_ADMIN_EMAILS`, `NECSORA_CATALOG_REQUIRE_APPROVAL`, `NECSORA_CATALOG_TOKEN_DEFAULT_DAYS`, `NECSORA_CATALOG_TOKEN_MAX_DAYS`
+
+### Upgrade
+- Migration `0004` adds the `users` and `user_tokens` tables; it runs at startup
+- Nothing changes until `NECSORA_CATALOG_CLERK_PUBLISHABLE_KEY` is set. See "People and agent tokens" in the README for the one-time Clerk setup
+
 ## [0.4.0] - 2026-12-19
 
 ### Changed

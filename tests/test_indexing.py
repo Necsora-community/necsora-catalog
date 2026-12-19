@@ -19,8 +19,8 @@ def outbox_types(client):
 
 def test_first_sync_indexes_and_announces(client):
     types = outbox_types(client)
-    assert types.count("com.necsora.catalog.version.indexed") == 6
-    assert types.count("com.necsora.catalog.version.rejected") == 1
+    assert types.count("com.necsora.necsora-catalog.version.indexed") == 6
+    assert types.count("com.necsora.necsora-catalog.version.rejected") == 1
 
 
 def test_second_sync_changes_nothing(client):
@@ -136,7 +136,7 @@ def test_webhook_is_not_part_of_the_api(client):
 def test_webhook_disabled_without_secret(settings, issuer, app_factory):
     from fastapi.testclient import TestClient
 
-    settings.catalog_webhook_secret = None
+    settings.necsora_catalog_webhook_secret = None
     app = app_factory(settings)
     with TestClient(app) as client:
         response = client.post(

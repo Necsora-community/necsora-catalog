@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-19
+
+### Changed
+- **Breaking:** `metadata.name` is now `necsora-catalog`, as the conventions require it to match the repository. The catalog was rejected by its own indexer until now. Everything the conventions derive from the name changes with it:
+  - events: `com.necsora.catalog.version.indexed` and `.rejected` become `com.necsora.necsora-catalog.version.indexed` and `.rejected` (the CloudEvents `source` is `/necsora-catalog`)
+  - scopes: `catalog:read`, `catalog:admin` and `catalog:report` become `necsora-catalog:read`, `necsora-catalog:admin` and `necsora-catalog:report`
+  - configuration: `CATALOG_SOURCE`, `CATALOG_GITHUB_ORG`, `CATALOG_GITHUB_TOKEN`, `CATALOG_GITHUB_API_URL`, `CATALOG_LOCAL_PATH`, `CATALOG_WEBHOOK_SECRET`, `CATALOG_REPORT_KEY_SHA256`, `CATALOG_SYNC_INTERVAL`, `CATALOG_SYNC_ON_START` and `CATALOG_MIGRATE_ON_START` get the prefix `NECSORA_CATALOG_` instead of `CATALOG_`
+  - the default OIDC audience is `necsora-catalog`
+
+### Upgrade
+- Rename the variables in your `.env` as above; the old names are ignored. The deployment-only variables of `deploy/` (`CATALOG_VERSION`, `CATALOG_DOMAIN`, `CATALOG_BIND`, `CATALOG_PORT`) keep their names
+- Identity provider: issue tokens with the new scope names and the audience `necsora-catalog`
+- Report keys keep working; the database needs no migration
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

@@ -7,7 +7,7 @@ import yaml
 from fastapi.testclient import TestClient
 from necsora_core import ConfigurationError
 
-REPORT = "catalog:report"
+REPORT = "necsora-catalog:report"
 COST = {"model": "usage", "unit": "request", "price": 0.002, "currency": "EUR", "freeQuota": 1000}
 
 
@@ -145,7 +145,7 @@ def sha256(text: str) -> str:
 def keyed(settings, issuer, app_factory):
     """A catalog accepting two report keys (the second one is the rotation successor)."""
     configured = settings.model_copy(
-        update={"catalog_report_key_sha256": f"{sha256(KEY)}, {sha256(OTHER_KEY).upper()}"}
+        update={"necsora_catalog_report_key_sha256": f"{sha256(KEY)}, {sha256(OTHER_KEY).upper()}"}
     )
     app = app_factory(configured)
     issuer.install(app)
@@ -200,6 +200,6 @@ def test_without_configured_keys_a_key_is_just_an_invalid_token(client):
 
 @pytest.mark.parametrize("value", [KEY, "abc", sha256(KEY)[:-1], f"{sha256(KEY)},zz"])
 def test_the_configuration_takes_hashes_not_keys(settings, value):
-    configured = settings.model_copy(update={"catalog_report_key_sha256": value})
+    configured = settings.model_copy(update={"necsora_catalog_report_key_sha256": value})
     with pytest.raises(ConfigurationError, match="SHA-256"):
         configured.check_report_keys()

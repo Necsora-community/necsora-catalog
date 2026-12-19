@@ -10,7 +10,7 @@ install:
 
 dev:
 	AUTH_MODE=none DB_URL=sqlite:///./dev.db LOG_LEVEL=debug \
-	CATALOG_SOURCE=local CATALOG_LOCAL_PATH=tests/fixtures/releases \
+	NECSORA_CATALOG_SOURCE=local NECSORA_CATALOG_LOCAL_PATH=tests/fixtures/releases \
 	uvicorn catalog.main:build_app --factory --reload --port 8080
 
 test:

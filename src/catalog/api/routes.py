@@ -35,7 +35,7 @@ async def report_principal(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
     """Deploy pipelines: a report key (only its SHA-256 is configured), or an OIDC token with
-    scope catalog:report. The key opens the deployment endpoints and nothing else."""
+    scope necsora-catalog:report. The key opens the deployment endpoints and nothing else."""
     hashes: tuple[str, ...] = request.app.state.report_key_hashes
     if hashes and credentials is not None and credentials.scheme.lower() == "bearer":
         digest = hashlib.sha256(credentials.credentials.encode()).hexdigest()
@@ -566,7 +566,7 @@ def draft_application(body: DraftRequest, principal: CanRead, session: SessionDe
     summary="Record where a component runs",
     description="Called by the deploy pipeline after a release: the version now running in the "
     "environment replaces the previous one. The version must be a valid indexed version. "
-    "Requires catalog:report (OIDC scope, or the report key of a pipeline).",
+    "Requires necsora-catalog:report (OIDC scope, or the report key of a pipeline).",
 )
 def report_deployment(
     name: ComponentName,
@@ -595,7 +595,7 @@ def report_deployment(
     operation_id="removeDeployment",
     summary="Record that a component no longer runs in an environment",
     description="Called when a component is retired from an environment. Requires "
-    "catalog:report (OIDC scope, or the report key of a pipeline).",
+    "necsora-catalog:report (OIDC scope, or the report key of a pipeline).",
 )
 def remove_deployment(
     name: ComponentName, environment: Environment, principal: CanReport, session: SessionDep
@@ -616,7 +616,7 @@ def remove_deployment(
     operation_id="syncCatalog",
     summary="Re-index the catalog",
     description="Starts indexing new or moved releases of one repository, or of all. "
-    "Requires catalog:admin.",
+    "Requires necsora-catalog:admin.",
 )
 def sync_catalog(
     body: SyncRequest, principal: CanAdmin, request: Request, background: BackgroundTasks

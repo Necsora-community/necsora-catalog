@@ -29,10 +29,10 @@ def signature_is_valid(secret: str, body: bytes, header: str | None) -> bool:
 
 @router.post("/webhooks/github", include_in_schema=False, status_code=202)
 async def github_webhook(request: Request, background: BackgroundTasks) -> JSONResponse:
-    secret = request.app.state.settings.catalog_webhook_secret
+    secret = request.app.state.settings.necsora_catalog_webhook_secret
     if not secret:
         raise Problem(
-            503, "webhook-disabled", "Webhook disabled", "CATALOG_WEBHOOK_SECRET is not set"
+            503, "webhook-disabled", "Webhook disabled", "NECSORA_CATALOG_WEBHOOK_SECRET is not set"
         )
     body = await request.body()
     if not signature_is_valid(secret, body, request.headers.get("x-hub-signature-256")):

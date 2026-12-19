@@ -1,0 +1,48 @@
+# Production behind a Cloudflare Tunnel (or any reverse proxy that runs elsewhere):
+# catalog + Postgres, no Caddy, no ports 80/443. HTTPS is terminated by the tunnel.
+# Use it with:  docker compose -f docker-compose.tunnel.yaml up -d
+services:
+  catalog:
+    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.4.0}
+    restart: unless-stopped
+    environment:
+      DB_URL: postgresql://catalog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/catalog
+      AUTH_MODE: oidc
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?set OIDC_ISSUER_URL}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-necsora-catalog}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      NECSORA_CATALOG_SOURCE: github
+      NECSORA_CATALOG_GITHUB_ORG: ${NECSORA_CATALOG_GITHUB_ORG:-Necsora-community}
+      NECSORA_CATALOG_GITHUB_TOKEN: ${NECSORA_CATALOG_GITHUB_TOKEN:-}
+      NECSORA_CATALOG_WEBHOOK_SECRET: ${NECSORA_CATALOG_WEBHOOK_SECRET:-}
+      NECSORA_CATALOG_REPORT_KEY_SHA256: ${NECSORA_CATALOG_REPORT_KEY_SHA256:-}
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # The address the tunnel points to. Use the LAN address of the server, or 127.0.0.1
+      # when the tunnel agent runs on the same host without Docker.
+      - "${CATALOG_BIND:-127.0.0.1}:${CATALOG_PORT:-8081}:8080"
+    networks: [internal]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: catalog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog"]
+      interval: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  db-data:

@@ -31,12 +31,12 @@ operations:
 components:
   messages:
     versionIndexed:
-      name: com.necsora.catalog.version.indexed
+      name: com.necsora.necsora-catalog.version.indexed
       contentType: application/cloudevents+json
       payload:
         $ref: "./version.indexed.json"
     versionRejected:
-      name: com.necsora.catalog.version.rejected
+      name: com.necsora.necsora-catalog.version.rejected
       contentType: application/cloudevents+json
       payload:
         $ref: "./version.rejected.json"

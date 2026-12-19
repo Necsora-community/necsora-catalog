@@ -13,7 +13,7 @@ CONTRACT = Path(__file__).parent.parent / "api" / "openapi.yaml"
 
 @pytest.fixture
 def api_schema(settings, issuer, app_factory):
-    settings.catalog_sync_on_start = True  # index the fixture releases when the app starts
+    settings.necsora_catalog_sync_on_start = True  # index the fixture releases when the app starts
     app = app_factory(settings)
     issuer.install(app)
     schema = schemathesis.openapi.from_path(CONTRACT)

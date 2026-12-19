@@ -49,11 +49,11 @@ def settings(tmp_path) -> Settings:
         auth_mode="oidc",
         oidc_issuer_url="https://issuer.test",
         oidc_audience=COMPONENT,
-        catalog_source="local",
-        catalog_local_path=str(tmp_path / "releases"),
-        catalog_sync_on_start=False,
-        catalog_sync_interval=0,
-        catalog_webhook_secret="webhook-secret",
+        necsora_catalog_source="local",
+        necsora_catalog_local_path=str(tmp_path / "releases"),
+        necsora_catalog_sync_on_start=False,
+        necsora_catalog_sync_interval=0,
+        necsora_catalog_webhook_secret="webhook-secret",
     )
 
 

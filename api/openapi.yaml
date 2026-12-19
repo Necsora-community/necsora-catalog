@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: catalog
-  version: 0.3.0
+  title: necsora-catalog
+  version: 0.4.0
   description: 'Catalog of Necsora components: discover, inspect and compose them through REST and MCP.
     Every operation is also an MCP tool named after its operationId.'
   license:
@@ -17,7 +17,7 @@ paths:
       summary: Search components
       description: Components matching free text (name, description, agent summary), a tag, a maturity
         or a provided event type. Components with no valid version are hidden unless `includeRejected`
-        is true. Sorted by name, cursor-paginated. Requires scope `catalog:read`.
+        is true. Sorted by name, cursor-paginated. Requires scope `necsora-catalog:read`.
       operationId: searchComponents
       parameters:
       - name: q
@@ -99,7 +99,7 @@ paths:
     get:
       summary: Describe a component
       description: What the latest valid version does and does not do (agent summary), its operations,
-        provided and consumed events, and what it requires. Requires scope `catalog:read`.
+        provided and consumed events, and what it requires. Requires scope `necsora-catalog:read`.
       operationId: getComponent
       parameters:
       - name: name
@@ -131,7 +131,7 @@ paths:
       summary: Where a component runs
       description: The environments (test, production) where the component is deployed, with the version
         running in each, its URL, whether it is the latest version and the cost policy of that version.
-        An empty list means it is not deployed anywhere the catalog knows of. Requires scope `catalog:read`.
+        An empty list means it is not deployed anywhere the catalog knows of. Requires scope `necsora-catalog:read`.
       operationId: getDeployments
       parameters:
       - name: name
@@ -162,8 +162,8 @@ paths:
     put:
       summary: Record where a component runs
       description: 'Called by the deploy pipeline after a release: the version now running in the environment
-        replaces the previous one. The version must be a valid indexed version. Requires catalog:report (OIDC scope, or the report key of a pipeline).
-        Requires scope `catalog:report`.'
+        replaces the previous one. The version must be a valid indexed version. Requires necsora-catalog:report (OIDC scope, or the report key of a pipeline).
+        Requires scope `necsora-catalog:report`.'
       operationId: reportDeployment
       parameters:
       - name: name
@@ -210,8 +210,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
     delete:
       summary: Record that a component no longer runs in an environment
-      description: Called when a component is retired from an environment. Requires catalog:report (OIDC scope, or the report key of a pipeline). Requires
-        scope `catalog:report`.
+      description: Called when a component is retired from an environment. Requires necsora-catalog:report (OIDC scope, or the report key of a pipeline). Requires
+        scope `necsora-catalog:report`.
       operationId: removeDeployment
       parameters:
       - name: name
@@ -248,7 +248,7 @@ paths:
     get:
       summary: List the versions of a component
       description: Every indexed version, newest first, with its status and validation errors. Requires
-        scope `catalog:read`.
+        scope `necsora-catalog:read`.
       operationId: listComponentVersions
       parameters:
       - name: name
@@ -279,7 +279,7 @@ paths:
     get:
       summary: Get a component manifest
       description: The component.yaml of a version, as JSON. `version` accepts `latest`. Requires scope
-        `catalog:read`.
+        `necsora-catalog:read`.
       operationId: getManifest
       parameters:
       - name: name
@@ -319,7 +319,7 @@ paths:
     get:
       summary: Get a contract of a component version
       description: The OpenAPI document, the AsyncAPI document, or the JSON Schema of one event payload
-        (`kind=event` with `type`). `version` accepts `latest`. Requires scope `catalog:read`.
+        (`kind=event` with `type`). `version` accepts `latest`. Requires scope `necsora-catalog:read`.
       operationId: getContract
       parameters:
       - name: name
@@ -377,7 +377,7 @@ paths:
   /v1/events/{event_type}/producers:
     get:
       summary: Find the components that publish an event
-      description: Components whose latest valid version publishes the event type. Requires scope `catalog:read`.
+      description: Components whose latest valid version publishes the event type. Requires scope `necsora-catalog:read`.
       operationId: findEventProducers
       parameters:
       - name: event_type
@@ -406,7 +406,7 @@ paths:
     get:
       summary: Find the components that consume an event
       description: Components whose latest valid version consumes the event type, and whether they require
-        it. Requires scope `catalog:read`.
+        it. Requires scope `necsora-catalog:read`.
       operationId: findEventConsumers
       parameters:
       - name: event_type
@@ -436,7 +436,7 @@ paths:
       summary: Resolve versions for a set of components
       description: Chooses the highest valid version of each component, and of the components they require,
         that satisfies every range. Reports conflicts instead of failing. Changes nothing. Requires scope
-        `catalog:read`.
+        `necsora-catalog:read`.
       operationId: resolveComponents
       requestBody:
         content:
@@ -465,7 +465,7 @@ paths:
       summary: Validate an application manifest
       description: Checks an application.yaml (sent as JSON) with the conventions rules against the published
         versions that satisfy each entry. `valid` is true when there are no errors. Changes nothing. Requires
-        scope `catalog:read`.
+        scope `necsora-catalog:read`.
       operationId: validateApplication
       requestBody:
         content:
@@ -495,7 +495,7 @@ paths:
       description: 'Builds an application.yaml for a list of components: resolved versions, required components
         and event producers added, resources bound, required configuration left as CHANGE_ME placeholders
         listed in `todo`. Validate it after filling the placeholders. Changes nothing. Requires scope
-        `catalog:read`.'
+        `necsora-catalog:read`.'
       operationId: draftApplication
       requestBody:
         content:
@@ -522,8 +522,8 @@ paths:
   /v1/syncs:
     post:
       summary: Re-index the catalog
-      description: Starts indexing new or moved releases of one repository, or of all. Requires catalog:admin.
-        Requires scope `catalog:admin`.
+      description: Starts indexing new or moved releases of one repository, or of all. Requires necsora-catalog:admin.
+        Requires scope `necsora-catalog:admin`.
       operationId: syncCatalog
       requestBody:
         content:

@@ -1,8 +1,8 @@
 apiVersion: necsora.com/v0
 kind: Component
 metadata:
-  name: catalog
-  version: 0.3.0
+  name: necsora-catalog
+  version: 0.4.0
   description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
   license: AGPL-3.0-only
   repository: https://github.com/Necsora-community/necsora-catalog
@@ -13,7 +13,7 @@ metadata:
   maturity: experimental
 
 runtime:
-  image: ghcr.io/necsora-community/necsora-catalog:0.3.0
+  image: ghcr.io/necsora-community/necsora-catalog:0.4.0
   port: 8080
 
 provides:
@@ -21,10 +21,10 @@ provides:
     openapi: ./api/openapi.yaml
     basePath: /v1
   events:
-    - type: com.necsora.catalog.version.indexed
+    - type: com.necsora.necsora-catalog.version.indexed
       schema: ./events/version.indexed.json
       description: A valid component version entered the catalog
-    - type: com.necsora.catalog.version.rejected
+    - type: com.necsora.necsora-catalog.version.rejected
       schema: ./events/version.rejected.json
       description: A component version failed validation
   mcp:
@@ -39,40 +39,40 @@ requires:
       type: broker
 
 config:
-  - name: CATALOG_MIGRATE_ON_START
+  - name: NECSORA_CATALOG_MIGRATE_ON_START
     description: Apply database migrations when the service starts
     default: true
-  - name: CATALOG_SOURCE
+  - name: NECSORA_CATALOG_SOURCE
     description: Where releases are read from, github or local
     default: github
-  - name: CATALOG_GITHUB_ORG
-    description: GitHub organization to index (required with CATALOG_SOURCE=github)
-  - name: CATALOG_GITHUB_TOKEN
+  - name: NECSORA_CATALOG_GITHUB_ORG
+    description: GitHub organization to index (required with NECSORA_CATALOG_SOURCE=github)
+  - name: NECSORA_CATALOG_GITHUB_TOKEN
     description: Fine-grained read-only GitHub token
     secret: true
-  - name: CATALOG_GITHUB_API_URL
+  - name: NECSORA_CATALOG_GITHUB_API_URL
     description: GitHub API base URL
     default: https://api.github.com
-  - name: CATALOG_LOCAL_PATH
-    description: Folder of releases <repository>/<tag>/<files> (CATALOG_SOURCE=local)
-  - name: CATALOG_WEBHOOK_SECRET
+  - name: NECSORA_CATALOG_LOCAL_PATH
+    description: Folder of releases <repository>/<tag>/<files> (NECSORA_CATALOG_SOURCE=local)
+  - name: NECSORA_CATALOG_WEBHOOK_SECRET
     description: Secret of the GitHub webhook; unset disables the webhook
     secret: true
-  - name: CATALOG_REPORT_KEY_SHA256
+  - name: NECSORA_CATALOG_REPORT_KEY_SHA256
     description: SHA-256 (hex) of the key deploy pipelines use to report deployments, comma-separated to rotate; unset disables key authentication
-  - name: CATALOG_SYNC_INTERVAL
+  - name: NECSORA_CATALOG_SYNC_INTERVAL
     description: Seconds between full syncs; 0 disables periodic sync
     default: 86400
-  - name: CATALOG_SYNC_ON_START
+  - name: NECSORA_CATALOG_SYNC_ON_START
     description: Run a full sync at startup
     default: true
 
 security:
   auth: oidc
   scopes:
-    - catalog:read
-    - catalog:admin
-    - catalog:report
+    - necsora-catalog:read
+    - necsora-catalog:admin
+    - necsora-catalog:report
   tenancy: single
 
 agent:

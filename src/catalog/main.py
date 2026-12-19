@@ -41,12 +41,12 @@ INSTRUCTIONS = (
 
 def make_source(settings: Settings) -> ComponentSource:
     settings.check_source()
-    if settings.catalog_source == "local":
-        return LocalSource(Path(settings.catalog_local_path))
+    if settings.necsora_catalog_source == "local":
+        return LocalSource(Path(settings.necsora_catalog_local_path))
     return GitHubSource(
-        settings.catalog_github_org,
-        settings.catalog_github_token,
-        api_url=settings.catalog_github_api_url,
+        settings.necsora_catalog_github_org,
+        settings.necsora_catalog_github_token,
+        api_url=settings.necsora_catalog_github_api_url,
     )
 
 
@@ -71,10 +71,10 @@ def build_app(settings: Settings | None = None, source: ComponentSource | None =
             connection.execute(text("SELECT 1"))
 
     async def periodic_sync() -> None:
-        if settings.catalog_sync_on_start:
+        if settings.necsora_catalog_sync_on_start:
             await run_in_threadpool(indexer.sync)
-        while settings.catalog_sync_interval > 0:
-            await asyncio.sleep(settings.catalog_sync_interval)
+        while settings.necsora_catalog_sync_interval > 0:
+            await asyncio.sleep(settings.necsora_catalog_sync_interval)
             try:
                 await run_in_threadpool(indexer.sync)
             except Exception:  # noqa: BLE001

@@ -52,7 +52,7 @@ Without Docker: `make install && make dev`.
     "necsora-catalog": {
       "type": "http",
       "url": "http://localhost:8080/mcp",
-      "headers": { "Authorization": "Bearer <token with catalog:read>" }
+      "headers": { "Authorization": "Bearer <token with necsora-catalog:read>" }
     }
   }
 }
@@ -71,11 +71,11 @@ Without Docker: `make install && make dev`.
 | `resolveComponents` | `POST /v1/resolutions` | Compatible versions for a set of components, or the conflicts |
 | `validateApplication` | `POST /v1/applications/validations` | Check an `application.yaml` against published versions |
 | `draftApplication` | `POST /v1/applications/drafts` | Build an `application.yaml` from a list of components |
-| `syncCatalog` | `POST /v1/syncs` | Re-index (requires `catalog:admin`) |
+| `syncCatalog` | `POST /v1/syncs` | Re-index (requires `necsora-catalog:admin`) |
 
-Deploy pipelines (not agents) record where components run with `reportDeployment` (`PUT /v1/components/{name}/deployments/{environment}`, `environment` is `test` or `production`) and `removeDeployment`; both need `catalog:report`. The catalog stores the latest report per component and environment. Pipelines authenticate with a report key (see [Report key](#report-key)) or with an OIDC token with scope `catalog:report`.
+Deploy pipelines (not agents) record where components run with `reportDeployment` (`PUT /v1/components/{name}/deployments/{environment}`, `environment` is `test` or `production`) and `removeDeployment`; both need `necsora-catalog:report`. The catalog stores the latest report per component and environment. Pipelines authenticate with a report key (see [Report key](#report-key)) or with an OIDC token with scope `necsora-catalog:report`.
 
-Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every query tool needs `catalog:read`; `syncCatalog` needs `catalog:admin`.
+Query tools are marked read-only for agents, including the three `POST` ones (`x-necsora-read-only`). Every query tool needs `necsora-catalog:read`; `syncCatalog` needs `necsora-catalog:admin`.
 
 ### See it in action
 
@@ -108,7 +108,7 @@ flowchart LR
 3. The manifest is validated with `necsora-conventions` (schema, naming, referenced files), and must match the repository name and the tag version.
 4. Valid versions are stored as immutable snapshots: manifest, OpenAPI, AsyncAPI, event schemas, operations and event links. Rejected versions are kept with their errors, hidden from search by default.
 5. A tag that moves to another commit is re-indexed and logged.
-6. The result is published as `com.necsora.catalog.version.indexed` or `...version.rejected`.
+6. The result is published as `com.necsora.necsora-catalog.version.indexed` or `...version.rejected`.
 
 **Version resolution** is a backtracking search: the newest versions are tried first, and an older one is used only when a newer one makes the set unsatisfiable. Example: `members` (needs `identity ^0.1`) with `notifications` resolves to `notifications 0.1.0`, because `notifications 0.2.0` needs `identity ^0.2`.
 
@@ -119,16 +119,16 @@ flowchart LR
 | `DB_URL` | required | Postgres URL; the catalog uses schema `catalog` |
 | `BUS_URL` | unset | Event broker, e.g. `nats://nats:4222`; unset = in-process only |
 | `AUTH_MODE`, `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | `oidc` | Standard authentication settings |
-| `CATALOG_SOURCE` | `github` | `github` or `local` |
-| `CATALOG_GITHUB_ORG` | — | Organization to index (with `github`) |
-| `CATALOG_GITHUB_TOKEN` | — | Fine-grained, read-only token (contents and metadata); optional for public repositories, but strongly recommended for rate limits |
-| `CATALOG_GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise |
-| `CATALOG_LOCAL_PATH` | — | Folder `<repository>/<tag>/<files>` (with `local`) |
-| `CATALOG_WEBHOOK_SECRET` | — | Secret of the GitHub webhook; unset disables `/webhooks/github` |
-| `CATALOG_REPORT_KEY_SHA256` | — | SHA-256 of the key deploy pipelines send as bearer token to report deployments; comma-separated to rotate; unset disables it |
-| `CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
-| `CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
-| `CATALOG_MIGRATE_ON_START` | `true` | Apply migrations at startup |
+| `NECSORA_CATALOG_SOURCE` | `github` | `github` or `local` |
+| `NECSORA_CATALOG_GITHUB_ORG` | — | Organization to index (with `github`) |
+| `NECSORA_CATALOG_GITHUB_TOKEN` | — | Fine-grained, read-only token (contents and metadata); optional for public repositories, but strongly recommended for rate limits |
+| `NECSORA_CATALOG_GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise |
+| `NECSORA_CATALOG_LOCAL_PATH` | — | Folder `<repository>/<tag>/<files>` (with `local`) |
+| `NECSORA_CATALOG_WEBHOOK_SECRET` | — | Secret of the GitHub webhook; unset disables `/webhooks/github` |
+| `NECSORA_CATALOG_REPORT_KEY_SHA256` | — | SHA-256 of the key deploy pipelines send as bearer token to report deployments; comma-separated to rotate; unset disables it |
+| `NECSORA_CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
+| `NECSORA_CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
+| `NECSORA_CATALOG_MIGRATE_ON_START` | `true` | Apply migrations at startup |
 
 ### Report key
 
@@ -136,14 +136,14 @@ A deploy pipeline reports with a long random key, sent as `Authorization: Bearer
 
 ```bash
 KEY=$(openssl rand -hex 32)                         # the secret of the pipeline
-echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1  # CATALOG_REPORT_KEY_SHA256, on the server
+echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1  # NECSORA_CATALOG_REPORT_KEY_SHA256, on the server
 ```
 
 To rotate it, list both hashes separated by a comma, move the pipelines to the new key, then drop the old hash.
 
 ### GitHub webhook
 
-In the organization settings, add a webhook to `https://<catalog host>/webhooks/github`, content type `application/json`, the secret of `CATALOG_WEBHOOK_SECRET`, and the events **Releases** and **Branch or tag creation**.
+In the organization settings, add a webhook to `https://<catalog host>/webhooks/github`, content type `application/json`, the secret of `NECSORA_CATALOG_WEBHOOK_SECRET`, and the events **Releases** and **Branch or tag creation**.
 
 ## Development
 

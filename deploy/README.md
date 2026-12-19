@@ -27,14 +27,23 @@ Pipelines report where each component runs with a key that opens only the two de
 
 ```bash
 KEY=$(openssl rand -hex 32)                              # keep it: it is the pipeline secret
-echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1       # put this hash in CATALOG_REPORT_KEY_SHA256
+echo "$KEY" | tr -d '\n' | sha256sum | cut -d' ' -f1       # put this hash in NECSORA_CATALOG_REPORT_KEY_SHA256
 ```
 
 Store `$KEY` as the secret `CATALOG_REPORT_KEY` of the component repositories (or of the organization) and call the `report-deployment` workflow with `catalog-token: ${{ secrets.CATALOG_REPORT_KEY }}`. To rotate, set both hashes separated by a comma, move the pipelines to the new key, then remove the old hash and restart.
 
+## Behind a Cloudflare Tunnel
+
+If the server already exposes services through a tunnel (and something else uses ports 80/443), use `docker-compose.tunnel.yaml`: catalog and Postgres only, with the catalog published on `CATALOG_BIND:CATALOG_PORT` (default `127.0.0.1:8081`). Point a public hostname of the tunnel to `http://<CATALOG_BIND>:<CATALOG_PORT>`; Cloudflare provides the HTTPS certificate. `CATALOG_DOMAIN` is not needed.
+
+```bash
+docker compose -f docker-compose.tunnel.yaml up -d
+curl http://<CATALOG_BIND>:<CATALOG_PORT>/health
+```
+
 ## GitHub webhook
 
-In the organization settings add a webhook to `https://<CATALOG_DOMAIN>/webhooks/github`, content type `application/json`, the secret of `CATALOG_WEBHOOK_SECRET`, events **Releases** and **Branch or tag creation**. Without it the catalog only syncs once a day (`CATALOG_SYNC_INTERVAL`).
+In the organization settings add a webhook to `https://<CATALOG_DOMAIN>/webhooks/github`, content type `application/json`, the secret of `NECSORA_CATALOG_WEBHOOK_SECRET`, events **Releases** and **Branch or tag creation**. Without it the catalog only syncs once a day (`NECSORA_CATALOG_SYNC_INTERVAL`).
 
 ## Update
 

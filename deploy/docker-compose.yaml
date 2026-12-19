@@ -2,19 +2,19 @@
 # Setup: see deploy/README.md.
 services:
   catalog:
-    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.3.0}
+    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.4.0}
     restart: unless-stopped
     environment:
       DB_URL: postgresql://catalog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/catalog
       AUTH_MODE: oidc
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?set OIDC_ISSUER_URL}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-catalog}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-necsora-catalog}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
-      CATALOG_SOURCE: github
-      CATALOG_GITHUB_ORG: ${CATALOG_GITHUB_ORG:-Necsora-community}
-      CATALOG_GITHUB_TOKEN: ${CATALOG_GITHUB_TOKEN:-}
-      CATALOG_WEBHOOK_SECRET: ${CATALOG_WEBHOOK_SECRET:-}
-      CATALOG_REPORT_KEY_SHA256: ${CATALOG_REPORT_KEY_SHA256:-}
+      NECSORA_CATALOG_SOURCE: github
+      NECSORA_CATALOG_GITHUB_ORG: ${NECSORA_CATALOG_GITHUB_ORG:-Necsora-community}
+      NECSORA_CATALOG_GITHUB_TOKEN: ${NECSORA_CATALOG_GITHUB_TOKEN:-}
+      NECSORA_CATALOG_WEBHOOK_SECRET: ${NECSORA_CATALOG_WEBHOOK_SECRET:-}
+      NECSORA_CATALOG_REPORT_KEY_SHA256: ${NECSORA_CATALOG_REPORT_KEY_SHA256:-}
       LOG_LEVEL: info
     depends_on:
       db:

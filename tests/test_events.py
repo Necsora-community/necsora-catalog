@@ -23,6 +23,6 @@ def test_indexing_events_are_relayed_and_match_their_schemas(client):
         name = event["type"].split(".", 3)[3]  # version.indexed / version.rejected
         schema = json.loads((EVENTS_DIR / f"{name}.json").read_text(encoding="utf-8"))
         jsonschema.validate(event["data"], schema)
-        assert event["source"] == "/catalog" and "tenantid" not in event
+        assert event["source"] == "/necsora-catalog" and "tenantid" not in event
     rejected = [e for e in events if e["type"].endswith("rejected")]
     assert rejected[0]["subject"] == "broken@1.0.0"

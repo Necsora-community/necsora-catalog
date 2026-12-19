@@ -126,7 +126,7 @@ def test_agent_asks_where_a_component_runs(server, auth):
     reported = httpx.put(
         f"{base}/v1/components/identity/deployments/production",
         json={"version": "0.2.0", "url": "https://identity.example.org"},
-        headers=auth("catalog:report"),
+        headers=auth("necsora-catalog:report"),
     )
     assert reported.status_code == 200
 

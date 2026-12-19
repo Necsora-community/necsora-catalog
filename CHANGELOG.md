@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-19
+
+### Fixed
+- With Clerk's browser SDK 6 the sign-up and sign-in forms live in a separate bundle (`@clerk/ui`), which the account page did not load: the Register and Sign in buttons did nothing. It loads the bundle now
+
 ## [0.5.1] - 2026-12-19
 
 ### Fixed

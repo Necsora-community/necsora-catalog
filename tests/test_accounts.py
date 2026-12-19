@@ -102,6 +102,7 @@ def test_page_is_served_with_the_clerk_key(web):
     response = web.get("/account")
     assert response.status_code == 200
     assert "clerk.example.test/npm/@clerk/clerk-js@6/" in response.text
+    assert "clerk.example.test/npm/@clerk/ui@1/dist/ui.browser.js" in response.text
     assert PUBLISHABLE_KEY in response.text
     assert response.headers["cache-control"] == "no-store"
 

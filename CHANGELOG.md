@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-19
+
+### Fixed
+- The account page now hands the `@clerk/ui` bundle to Clerk when it loads (`Clerk.load({ ui })`), as Clerk 6 requires: loading the bundle alone was not enough and the forms still did not open. Checked in a browser against a real Clerk instance
+
 ## [0.5.2] - 2026-12-19
 
 ### Fixed

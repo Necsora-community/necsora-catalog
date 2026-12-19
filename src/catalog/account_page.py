@@ -129,7 +129,8 @@ async function show() {
 
 window.addEventListener("load", async () => {
   try {
-    await Clerk.load();
+    for (let i = 0; i < 50 && !window.__internal_ClerkUICtor; i++) await new Promise((r) => setTimeout(r, 100));
+    await Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
   } catch (e) { say("Could not load the sign-in component.", "error"); return; }
   $("signup").onclick = () => Clerk.openSignUp({});
   $("signin").onclick = () => Clerk.openSignIn({});

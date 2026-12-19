@@ -146,7 +146,7 @@ window.addEventListener("load", async () => {
   await show();
 });
 </script>
-<script async crossorigin src="https://__FRONTEND_API__/npm/@clerk/clerk-js@5/dist/clerk.browser.js"
+<script async crossorigin src="https://__FRONTEND_API__/npm/@clerk/clerk-js@6/dist/clerk.browser.js"
         data-clerk-publishable-key="__PUBLISHABLE_KEY__"></script>
 </body>
 </html>

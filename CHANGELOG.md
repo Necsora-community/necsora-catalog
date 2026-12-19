@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-19
+
+### Fixed
+- The account page loaded Clerk's browser SDK 5, which Clerk now refuses ("this app uses an obsolete version of Clerk"), so nobody could register. It loads version 6 (Core 3)
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

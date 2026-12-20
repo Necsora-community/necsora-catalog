@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from catalog import COMPONENT, accounts
 from catalog.account_page import frontend_api
-from catalog.models import User, UserToken
+from catalog.models import Component, User, UserToken
 
 # pk_test_ + base64("clerk.example.test$")
 PUBLISHABLE_KEY = "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA"
@@ -83,11 +83,11 @@ def activate(web, email="ada@example.test"):
         session.commit()
 
 
-def make_token(web, clerk, name="agent", **kwargs):
+def make_token(web, clerk, name="agent", who=None, **kwargs):
     response = web.post(
         "/account/api/tokens",
         json={"name": name, **kwargs},
-        headers=bearer(session_token(clerk)),
+        headers=bearer(session_token(clerk, **(who or {}))),
     )
     return response
 
@@ -328,11 +328,25 @@ def issuing(make_client, tmp_path):
 GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 
 
-def agent_token(web, clerk, email="ada@example.test", **kwargs) -> str:
-    sign_in(web, clerk, email=email)
+def turn_on(web, clerk, name, access="admin", **who):
+    return web.put(
+        f"/account/api/modules/{name}",
+        json={"access": access},
+        headers=bearer(session_token(clerk, **who)),
+    )
+
+
+def agent_token(web, clerk, email="ada@example.test", sub="user_1", modules="admin", **kwargs):
+    """A token for an active person who has turned on every module (at ``modules`` access)."""
+    who = {"sub": sub, "email": email}
+    sign_in(web, clerk, **who)
     activate(web, email)
-    response = make_token(web, clerk, **kwargs)
+    response = make_token(web, clerk, who=who, **kwargs)
     assert response.status_code == 201, response.text
+    if modules:
+        listing = web.get("/account/api/modules", headers=bearer(session_token(clerk, **who)))
+        for item in listing.json()["items"]:
+            assert turn_on(web, clerk, item["name"], modules, **who).status_code == 200
     return response.json()["token"]
 
 
@@ -521,3 +535,147 @@ def test_a_bad_signing_key_is_a_clear_error(tmp_path):
         SigningKeys.from_files(str(bad))
     with pytest.raises(SigningKeyError):
         SigningKeys.from_files(str(tmp_path / "missing.pem"))
+
+
+# --- the modules a customer chooses ------------------------------------------------------
+
+
+def modules_of(web, clerk, **kwargs):
+    response = web.get("/account/api/modules", headers=bearer(session_token(clerk, **kwargs)))
+    assert response.status_code == 200, response.text
+    return {m["name"]: m for m in response.json()["items"]}
+
+
+def test_nothing_is_turned_on_at_first_and_the_catalog_is_not_offered(issuing, clerk, audience):
+    sign_in(issuing, clerk)
+    activate(issuing)
+    listed = modules_of(issuing, clerk)
+    assert audience in listed and COMPONENT not in listed
+    assert all(not m["enabled"] and m["access"] is None for m in listed.values())
+
+
+def test_the_list_shows_the_cost_policy_of_the_latest_version(issuing, clerk, audience):
+    from catalog.models import ComponentVersion
+
+    sign_in(issuing, clerk)
+    activate(issuing)
+    cost = {"model": "usage", "currency": "EUR", "price": 0.02, "unit": "run"}
+    with issuing.app.state.session_factory() as session:
+        component = session.get(Component, audience)
+        version = session.scalar(
+            select(ComponentVersion).where(
+                ComponentVersion.component_name == audience,
+                ComponentVersion.version == component.latest_version,
+            )
+        )
+        version.manifest = {**version.manifest, "cost": cost}
+        session.commit()
+    assert modules_of(issuing, clerk)[audience]["cost"] == cost
+
+
+def test_a_token_gets_nothing_for_a_module_that_is_not_turned_on(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, modules=None)
+    response = exchange(issuing, token, audience)
+    assert response.status_code == 403 and response.json()["error"] == "invalid_target"
+    assert turn_on(issuing, clerk, audience, "read").status_code == 200
+    assert exchange(issuing, token, audience).status_code == 200
+
+
+def test_turning_a_module_off_stops_new_tokens(issuing, clerk, audience):
+    token = agent_token(issuing, clerk)
+    assert exchange(issuing, token, audience).status_code == 200
+    response = issuing.delete(
+        f"/account/api/modules/{audience}", headers=bearer(session_token(clerk))
+    )
+    assert response.status_code == 204
+    assert exchange(issuing, token, audience).status_code == 403
+    assert not modules_of(issuing, clerk)[audience]["enabled"]
+
+
+def test_the_chosen_access_caps_what_an_admin_token_gets(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, access="admin", modules="read")
+    assert exchange(issuing, token, audience).json()["scope"] == f"{audience}:read"
+    refused = exchange(issuing, token, audience, scope=f"{audience}:admin")
+    assert refused.status_code == 400 and refused.json()["error"] == "invalid_scope"
+    assert turn_on(issuing, clerk, audience, "admin").status_code == 200
+    both = exchange(issuing, token, audience).json()["scope"]
+    assert both == f"{audience}:admin {audience}:read"
+    assert modules_of(issuing, clerk)[audience]["access"] == "admin"
+
+
+def test_a_read_token_stays_read_even_if_the_module_allows_more(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, access="read", modules="admin")
+    assert exchange(issuing, token, audience).json()["scope"] == f"{audience}:read"
+
+
+def test_choices_are_per_customer(issuing, clerk, audience):
+    mine = agent_token(issuing, clerk, email="a@example.test", sub="user_1")
+    other = agent_token(issuing, clerk, email="b@example.test", modules=None, sub="user_2")
+    assert exchange(issuing, mine, audience).status_code == 200
+    assert exchange(issuing, other, audience).status_code == 403
+
+
+def test_a_hidden_module_cannot_be_turned_on_or_used(issuing, clerk, audience):
+    admin = {"sub": "user_admin", "email": ADMIN_EMAIL}
+    sign_in(issuing, clerk, **admin)
+    token = agent_token(issuing, clerk)
+    assert exchange(issuing, token, audience).status_code == 200
+
+    hide = issuing.put(
+        f"/account/api/admin/modules/{audience}/listing",
+        json={"listed": False},
+        headers=bearer(session_token(clerk, **admin)),
+    )
+    assert hide.status_code == 200
+    assert audience not in modules_of(issuing, clerk)
+    assert turn_on(issuing, clerk, audience).status_code == 404
+    assert exchange(issuing, token, audience).status_code == 403
+
+    show = issuing.put(
+        f"/account/api/admin/modules/{audience}/listing",
+        json={"listed": True},
+        headers=bearer(session_token(clerk, **admin)),
+    )
+    assert show.status_code == 200
+    assert exchange(issuing, token, audience).status_code == 200
+
+
+def test_only_administrators_change_visibility(issuing, clerk, audience):
+    sign_in(issuing, clerk)
+    activate(issuing)
+    response = issuing.put(
+        f"/account/api/admin/modules/{audience}/listing",
+        json={"listed": False},
+        headers=bearer(session_token(clerk)),
+    )
+    assert response.status_code == 403
+
+
+def test_module_choices_need_a_signed_in_active_person(issuing, clerk, audience):
+    assert issuing.get("/account/api/modules").status_code == 401
+    token = agent_token(issuing, clerk)
+    # an agent token is not a session: agents cannot turn modules on for themselves
+    assert issuing.put(
+        f"/account/api/modules/{audience}", json={"access": "admin"}, headers=bearer(token)
+    ).status_code in (401, 403)
+    sign_in(issuing, clerk, sub="user_9", email="new@example.test")  # still pending
+    assert (
+        issuing.put(
+            f"/account/api/modules/{audience}",
+            json={"access": "read"},
+            headers=bearer(session_token(clerk, sub="user_9", email="new@example.test")),
+        ).status_code
+        == 403
+    )
+    bad = issuing.put(
+        f"/account/api/modules/{audience}",
+        json={"access": "root"},
+        headers=bearer(session_token(clerk)),
+    )
+    assert bad.status_code == 422
+    unknown = issuing.put(
+        "/account/api/modules/not-a-component",
+        json={"access": "read"},
+        headers=bearer(session_token(clerk)),
+    )
+    assert unknown.status_code == 404

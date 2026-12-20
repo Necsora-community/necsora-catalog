@@ -23,7 +23,7 @@ PAGE = """<!doctype html>
 </head>
 <body>
 <h1>Necsora Catalog</h1>
-<p class="note">Register or sign in to create the access tokens your agents use to read the catalog.</p>
+<p class="note">Register or sign in to choose the modules you use and create the access tokens your agents use.</p>
 <p id="status" class="note">Loading...</p>
 
 <section id="signedout" hidden>
@@ -35,6 +35,16 @@ PAGE = """<!doctype html>
   <p>Signed in as <strong id="who"></strong> <button id="signout">Sign out</button></p>
   <p id="pending" class="note" hidden>Your account is waiting for approval by an administrator.
      You will be able to create tokens once it is approved: reload this page later.</p>
+
+  <section id="modules" hidden>
+    <h2>Modules</h2>
+    <p class="note">Choose the components your agents may use. Your agent tokens work only for
+       the modules turned on here, and never beyond the access you set for each. Costs are the
+       ones the authors declare; nothing is charged by the catalog.</p>
+    <table><thead><tr><th>On</th><th>Module</th><th>Cost</th><th>Access</th></tr></thead>
+      <tbody id="mlist"></tbody></table>
+    <p id="mtotal" class="note"></p>
+  </section>
 
   <section id="tokens" hidden>
     <h2>Agent tokens</h2>
@@ -58,6 +68,9 @@ PAGE = """<!doctype html>
   </section>
 
   <section id="admin" hidden>
+    <h2>Module visibility</h2>
+    <p class="note">Hidden modules are not shown to customers and cannot be turned on.</p>
+    <table><thead><tr><th>Module</th><th>Listed</th></tr></thead><tbody id="alist"></tbody></table>
     <h2>Users</h2>
     <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
       <tbody id="ulist"></tbody></table>
@@ -82,6 +95,30 @@ async function api(method, path, body) {
   return data;
 }
 
+function costText(c) {
+  if (!c) return "not declared";
+  if (c.model === "free") return "free";
+  const quota = c.freeQuota ? `, ${c.freeQuota} ${c.unit || "units"}/month free` : "";
+  const cap = c.maxMonthlyCost ? `, max ${c.maxMonthlyCost} ${c.currency}/month` : "";
+  if (c.model === "flat") return `${c.price} ${c.currency} per ${c.period}${quota}${cap}`;
+  return `${c.price} ${c.currency} per ${c.unit}${quota}${cap}`;
+}
+
+function totals(items) {
+  const sums = {}; let usage = 0;
+  for (const m of items.filter((x) => x.enabled && x.cost)) {
+    if (m.cost.model === "flat") {
+      const monthly = m.cost.period === "year" ? m.cost.price / 12 : m.cost.price;
+      sums[m.cost.currency] = (sums[m.cost.currency] || 0) + monthly;
+    } else if (m.cost.model === "usage") usage += 1;
+  }
+  const fixed = Object.entries(sums).map(([cur, v]) => `${v.toFixed(2)} ${cur}/month`).join(" + ");
+  const parts = [];
+  parts.push(fixed ? `Fixed costs of your modules: ${fixed}` : "No fixed monthly cost");
+  if (usage) parts.push(`${usage} module(s) are charged by usage`);
+  return parts.join("; ") + ".";
+}
+
 function cell(row, text) { const td = document.createElement("td"); td.textContent = text; row.appendChild(td); return td; }
 function action(td, label, handler) {
   const b = document.createElement("button"); b.textContent = label;
@@ -95,10 +132,39 @@ async function refresh() {
   const active = me.status === "active";
   $("customer").textContent = me.customerId;
   $("pending").hidden = me.status !== "pending";
+  $("modules").hidden = !active;
   $("tokens").hidden = !active;
   $("admin").hidden = !(active && me.role === "admin");
   if (me.status === "disabled") say("Your account has been disabled.", "error"); else say("");
   if (active) {
+    const mods = await api("GET", "/modules");
+    $("mlist").replaceChildren(...mods.items.map((m) => {
+      const tr = document.createElement("tr");
+      const on = cell(tr, ""); const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = m.enabled;
+      box.setAttribute("aria-label", "Turn " + m.name + " on");
+      box.onchange = async () => {
+        try {
+          await (box.checked ? api("PUT", "/modules/" + m.name, { access: "read" }) : api("DELETE", "/modules/" + m.name));
+          await refresh();
+        } catch (e) { say(e.message, "error"); box.checked = !box.checked; }
+      };
+      on.appendChild(box);
+      const info = cell(tr, `${m.name} ${m.latestVersion || ""}`);
+      if (m.description) { const d = document.createElement("div"); d.className = "note"; d.textContent = m.description; info.appendChild(d); }
+      cell(tr, costText(m.cost));
+      const acc = cell(tr, "");
+      if (m.enabled) {
+        const sel = document.createElement("select");
+        for (const [v, l] of [["read", "read only"], ["admin", "read and change"]]) {
+          const o = document.createElement("option"); o.value = v; o.textContent = l; o.selected = m.access === v; sel.appendChild(o);
+        }
+        sel.onchange = async () => { try { await api("PUT", "/modules/" + m.name, { access: sel.value }); await refresh(); } catch (e) { say(e.message, "error"); } };
+        acc.appendChild(sel);
+      }
+      return tr;
+    }));
+    $("mtotal").textContent = mods.items.length ? totals(mods.items) : "No modules are available yet.";
     const list = await api("GET", "/tokens");
     $("tlist").replaceChildren(...list.items.map((t) => {
       const tr = document.createElement("tr");
@@ -110,6 +176,14 @@ async function refresh() {
     }));
   }
   if (active && me.role === "admin") {
+    const all = await api("GET", "/admin/modules");
+    $("alist").replaceChildren(...all.items.map((m) => {
+      const tr = document.createElement("tr");
+      cell(tr, m.name);
+      const td = cell(tr, m.listed ? "listed " : "hidden ");
+      action(td, m.listed ? "Hide" : "List", () => api("PUT", "/admin/modules/" + m.name + "/listing", { listed: !m.listed }));
+      return tr;
+    }));
     const users = await api("GET", "/users");
     $("ulist").replaceChildren(...users.items.map((u) => {
       const tr = document.createElement("tr");

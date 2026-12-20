@@ -2,7 +2,7 @@
 # Setup: see deploy/README.md.
 services:
   catalog:
-    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.6.0}
+    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.7.0}
     restart: unless-stopped
     environment:
       DB_URL: postgresql://catalog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/catalog

@@ -6,7 +6,7 @@ An agent can never create tokens: only a person with a Clerk session can.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse
@@ -19,9 +19,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import account_page, accounts
+from .. import account_page, accounts, modules
 from ..db import get_session
-from ..models import User, UserToken
+from ..models import Component, User, UserToken
 
 router = APIRouter(prefix="/account")
 _bearer = HTTPBearer(auto_error=False, description="Clerk session token")
@@ -63,6 +63,31 @@ class TokenList(Out):
 
 class UserList(Out):
     items: list[Me]
+
+
+class Module(Out):
+    name: str
+    description: str | None
+    tags: list[str]
+    maturity: str | None
+    latest_version: str | None
+    agent_summary: str | None
+    cost: dict[str, Any] | None
+    enabled: bool
+    access: str | None
+    enabled_at: datetime | None
+
+
+class ModuleList(Out):
+    items: list[Module]
+
+
+class ModuleChoice(BaseModel):
+    access: Literal["read", "admin"] = "read"
+
+
+class Listing(BaseModel):
+    listed: bool
 
 
 class NewToken(BaseModel):
@@ -155,6 +180,51 @@ def create_token(
 def revoke_token(token_id: str, user: CurrentUser, session: SessionDep) -> Response:
     accounts.revoke_token(session, user, token_id)
     return Response(status_code=204)
+
+
+def active_user(user: CurrentUser) -> User:
+    if user.status != "active":
+        raise Forbidden("Your account is not active")
+    return user
+
+
+ActiveUser = Annotated[User, Depends(active_user)]
+
+
+@router.get("/api/modules", include_in_schema=False)
+def list_modules(user: ActiveUser, session: SessionDep) -> ModuleList:
+    """Every component a customer can use, its cost policy and what this customer chose."""
+    return ModuleList(items=[Module(**m) for m in modules.catalog_for(session, user.customer_id)])
+
+
+@router.put("/api/modules/{name}", include_in_schema=False)
+def enable_module(name: str, body: ModuleChoice, user: ActiveUser, session: SessionDep) -> Module:
+    modules.enable(session, user.customer_id, name, body.access)
+    chosen = {m["name"]: m for m in modules.catalog_for(session, user.customer_id)}
+    return Module(**chosen[name])
+
+
+@router.delete("/api/modules/{name}", include_in_schema=False, status_code=204)
+def disable_module(name: str, user: ActiveUser, session: SessionDep) -> Response:
+    modules.disable(session, user.customer_id, name)
+    return Response(status_code=204)
+
+
+@router.get("/api/admin/modules", include_in_schema=False)
+def admin_modules(admin: CurrentAdmin, session: SessionDep) -> dict[str, list[dict[str, Any]]]:
+    """All components with their listing flag, hidden ones included."""
+    rows = session.scalars(select(Component).order_by(Component.name))
+    return {
+        "items": [
+            {"name": c.name, "listed": c.listed, "latestVersion": c.latest_version} for c in rows
+        ]
+    }
+
+
+@router.put("/api/admin/modules/{name}/listing", include_in_schema=False)
+def set_listing(name: str, body: Listing, admin: CurrentAdmin, session: SessionDep) -> Listing:
+    modules.set_listed(session, name, body.listed)
+    return body
 
 
 @router.get("/api/users", include_in_schema=False)

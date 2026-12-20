@@ -22,7 +22,7 @@ from necsora_core.errors import Unauthorized
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import COMPONENT
+from . import COMPONENT, modules
 from .models import ACCESS_LEVELS, Component, User, UserToken
 from .signing import SigningKeys
 
@@ -240,7 +240,14 @@ def exchange(
         raise ExchangeError("invalid_grant", str(exc), 401) from exc
     if audience == COMPONENT or session.get(Component, audience) is None:
         raise ExchangeError("invalid_target", f"'{audience}' is not a component in the catalog")
-    allowed = {f"{audience}:read"} | ({f"{audience}:admin"} if row.access == "admin" else set())
+    chosen = modules.chosen_access(session, row.user.customer_id, audience)
+    if chosen is None:
+        raise ExchangeError(
+            "invalid_target", f"'{audience}' is not turned on for this customer", 403
+        )
+    # What the agent token allows, capped by what the customer chose for this component.
+    admin = row.access == "admin" and chosen == "admin"
+    allowed = {f"{audience}:read"} | ({f"{audience}:admin"} if admin else set())
     wanted = set(scope.split()) if scope else allowed
     if not wanted <= allowed:
         extra = ", ".join(sorted(wanted - allowed))

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-20
+
+People choose which components their agents may use.
+
+### Added
+- **Modules** section on `/account`: every listed component with its cost policy, a switch and a maximum access (read, or read and change), and an estimate of the fixed monthly cost of what is turned on. API (session only, never agent tokens): `GET /account/api/modules`, `PUT` and `DELETE /account/api/modules/{name}`.
+- **Visibility**: an administrator can hide a component (`PUT /account/api/admin/modules/{name}/listing`). A hidden component is not offered, cannot be turned on and is no longer signed.
+- Migration 0006: `customer_modules` table and `components.listed`.
+
+### Changed
+- `POST /oauth/token` signs tokens only for components the customer has turned on (`invalid_target`, 403 otherwise). The scope is capped by the access the customer chose for that component.
+- Upgrade: customers who already exist get, with migration 0006, every component that is deployed somewhere, with full access, so nothing they use stops working. New customers start with nothing turned on.
+
 ## [0.6.0] - 2026-12-20
 
 The catalog becomes the token issuer of the platform: people still sign up and sign in with Clerk, and agents use their catalog token to get short-lived tokens for the other components.

@@ -171,7 +171,7 @@ curl -s https://catalog.example.com/oauth/token \
 # {"access_token": "eyJ...", "token_type": "Bearer", "expires_in": 3600, "scope": "necsora-identity:read"}
 ```
 
-The signed token carries the person's customer tenant (`tid`), only scopes of that component that the agent token allows (`<component>:read`, and `<component>:admin` for a read-and-change token; ask for fewer with `scope=`) and the agent token as the acting party (`act`). The audience must be a component the catalog knows. Components need no secret and no call to the catalog to verify it: configure them with `OIDC_ISSUER_URL=https://catalog.example.com` and `OIDC_AUDIENCE=<component name>`, and they find the public keys through `/.well-known/openid-configuration`.
+The signed token carries the person's customer tenant (`tid`), only scopes of that component that the agent token allows (`<component>:read`, and `<component>:admin` for a read-and-change token; ask for fewer with `scope=`) and the agent token as the acting party (`act`). The audience must be a component the person has turned on (see below). Components need no secret and no call to the catalog to verify it: configure them with `OIDC_ISSUER_URL=https://catalog.example.com` and `OIDC_AUDIENCE=<component name>`, and they find the public keys through `/.well-known/openid-configuration`.
 
 Signing key: `python -m catalog.signing > signing-key.pem` (mode 600, never in the repository or the image), then `NECSORA_CATALOG_SIGNING_KEY_FILE=/path/signing-key.pem`. To rotate, generate a new one, point the variable at it and the old one at `NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE`; remove that after `NECSORA_CATALOG_ACCESS_TOKEN_SECONDS`. If the catalog is down nobody gets new tokens, but the ones already issued work until they expire.
 
@@ -180,6 +180,12 @@ Clerk setup (once): in the Clerk dashboard require email verification and the fi
 ```json
 { "email": "{{user.primary_email_address}}", "first_name": "{{user.first_name}}", "last_name": "{{user.last_name}}" }
 ```
+
+### Choosing the modules
+
+On `/account` each person sees every component the catalog lists, with the cost policy its author declared (`cost` in the manifest) and an estimate of the fixed monthly cost of what they turned on. Each module has a switch and a maximum access, **read only** or **read and change**. The token endpoint signs tokens only for modules that are turned on, and never beyond that access: the scope is the intersection of what the agent token allows and what the person chose. Nothing is turned on for a new person. Turning a module off stops new tokens at once; tokens already issued last at most `NECSORA_CATALOG_ACCESS_TOKEN_SECONDS`. Only a person signed in with Clerk can choose: an agent token cannot.
+
+Costs are informative: the catalog charges nothing. An administrator can hide a component from customers (it then cannot be turned on and stops being signed) in the *Module visibility* section of the page.
 
 ### GitHub webhook
 

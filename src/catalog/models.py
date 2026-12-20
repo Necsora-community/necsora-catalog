@@ -2,7 +2,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from necsora_core.events import EventTables
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy import true as sa_true
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -50,6 +59,8 @@ class Component(Base):
     agent_summary: Mapped[str | None] = mapped_column(Text)
     latest_version: Mapped[str | None] = mapped_column(String(64))
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    # Set by an operator: an unlisted component is hidden from customers and cannot be enabled.
+    listed: Mapped[bool] = mapped_column(default=True, server_default=sa_true())
 
     versions: Mapped[list["ComponentVersion"]] = relationship(
         back_populates="component", cascade="all, delete-orphan"
@@ -192,3 +203,25 @@ class UserToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     user: Mapped[User] = relationship(back_populates="tokens")
+
+
+class CustomerModule(Base):
+    """A component a customer has chosen to use, and the most its tokens may do there.
+
+    Only the customer (a person signed in with Clerk) writes these rows. The token endpoint
+    signs tokens only for components with a row here; ``access`` caps their scope.
+    """
+
+    __tablename__ = "customer_modules"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "component_name", name="uq_customer_modules"),
+    )
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(String(64), index=True)
+    component_name: Mapped[str] = mapped_column(
+        ForeignKey("components.name", ondelete="CASCADE"), index=True
+    )
+    access: Mapped[str] = mapped_column(String(10), default="read")  # ACCESS_LEVELS
+    enabled_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime())

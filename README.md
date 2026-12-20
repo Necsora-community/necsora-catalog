@@ -200,6 +200,68 @@ In the organization settings, add a webhook to `https://<catalog host>/webhooks/
 - **Invoice drafts, prepared automatically.** At the end of each month the platform could prepare, without anyone asking, a draft invoice for each customer (for example Marco) and, from the same data, a statement for each of that customer's gyms. Both come from what is already recorded: the fixed and usage prices declared in each module's manifest (`cost`), the modules the customer turned on, and the usage the modules keep per customer tenant and per application tenant (`usage_hourly`; the gym is the `tenantId` Marco's application chose). Today costs are informative only and nothing is charged.
   - What it needs first: a way for the operator to read every module's usage across customers (modules only show a customer its own), a price list per customer, and a rule to split costs that no tenant owns.
   - Drafts only: a person reviews and approves them. Issuing the legal invoice (numbering, VAT, e-invoicing) stays with the accounting software.
+- **Keep the platform up when the catalog is down.** The catalog is a single point of failure: one server, one tunnel, one database. Components fetch its signing keys every 10 minutes and, if it does not answer, refuse every token (401), so a catalog outage stops all of them within about ten minutes; a component restarted during an outage cannot find the keys at all. New agent tokens cannot be issued either, and the ones already issued last an hour.
+  - First step: `necsora-core` keeps the last good keys and uses them (up to 24 hours) when the catalog is unreachable, and saves a copy on disk so a restart works too. Then only issuing new tokens depends on the catalog. Components have to be released again with the new core.
+  - Then: an external check that alerts when `/ready` fails, and a periodic backup of the catalog database.
+  - Only if outages become frequent or others depend on the platform: longer-lived component tokens (slower revocation), and a second instance with a managed database.
+
+### More ideas
+
+Security
+- **Agent tokens limited to some application tenants.** Today an agent token works for every application tenant of its customer, so the agent of one gym could read another gym's data. Add an option "only these `tenantId`" when the token is created, copy it into the signed token and have `necsora-core` enforce it. It changes the token contract, so discuss it before building.
+- **Immediate revocation.** A revoked token stays valid for up to an hour. Components could check a short list of revoked token ids often.
+- **Rate limits and alerts.** Limit `/oauth/token` and calls per customer, and alert on unusual patterns (many refusals in a short time). The call log and the token requests already hold the data.
+- **Signing key rotation.** The JWKS can carry several keys, but the procedure and its test are missing.
+
+Product
+- **Quotas and spending caps.** Manifests declare `freeQuota` and `maxMonthlyCost`; nothing applies them yet. Modules could warn or refuse when a customer goes over.
+- **Operator view.** An endpoint with the usage of every customer, also useful for the invoices above and to alert when a module is down.
+- **A second real module** (for example gym bookings), so the template and the conventions are proved on more than `necsora-identity`.
+
+Quality and operations
+- **A full check with a real token.** Run the whole chain in production (token exchange, a call to identity, `/v1/calls`, *Token requests*) and look at the *Modules* page in a browser, neither of which has been done yet.
+- **End-to-end test in CI** with the catalog and identity started together, so a change to the core cannot break the whole chain unnoticed.
+- **Conformance checks in `necsora-validate`:** every module must expose `getUsage` and `listCalls`.
+- **Public GHCR packages and signed images**, so images no longer have to be built by hand on the server.
+
+Data and legal duties
+- **Export and erase the data of a tenant.** Gyms hold personal data of their members, maybe health data. Every module gets two account-level operations (export everything, delete everything of a `tenantId`) and the catalog can call them on all modules at once. The most urgent one once real customers use the platform.
+- **Personal data in the call log.** Paths hold identifiers and rows hold the user. Decide what is erased with a tenant and whether 90 days is too long.
+
+People and permissions
+- **Several people per customer.** Today one person is one customer. Marco's staff need the same modules, tokens and costs: invitations and roles (owner, admin, read only) on the customer tenant.
+- **Human approval for risky actions.** An agent with "read and change" access could ask permission for destructive operations (for example deleting a user) and wait for a yes, instead of having a free hand.
+- **Caps per agent token:** a maximum of calls and of spending per day, so a runaway agent cannot use everything.
+
+Visibility
+- **"What did this agent do".** Every module already logs the token that called it. One view on `/account` would join the calls of all modules by token and by day.
+- **Status page** with the health of each deployment, which the catalog already knows, and notices when a module changes version or is withdrawn.
+
+For module authors
+- **Breaking-change check in CI** on the OpenAPI contract, so a change that breaks agents cannot ship without a major version.
+- **SDKs generated from the contract**, using `TokenSource` and the error format.
+- **Free test tenants**, to develop without touching real data.
+
+Trust and traceability
+- **Log of changes to the account.** Calls and token requests are kept, but not who created or revoked a token, turned a module on or off, or approved or disabled a person. A table of account events, visible to the owner, completes the trail and is cheap to build.
+- **Email notices:** a token about to expire, created or revoked, a module turned off, a burst of refused requests. It relies on data already kept.
+- **Signing key out of the disk.** The key is a PEM file on the server. A key management service or a hardware module stops whoever gets into the server from signing tokens for anyone.
+
+Where the data lives
+- **Hosting in the EU and a recovery plan.** The platform runs on a home server. With real customers, above all with members' data, it needs EU hosting, a data processing agreement and a restore that has been tried, not only a backup.
+- **Dedicated instances for a customer** that asks for one (a large gym, a chain), with its own database, while the others stay on the shared one.
+
+Experience of whoever uses the agents
+- **Guided first use for a customer:** turn on a first module, create the first agent and try a call with a "try it" button that does the token exchange and shows the result.
+- **Events towards the customers' applications.** Modules already publish events (user created, agent revoked). They could be offered to a customer's application as signed webhooks with retries.
+- **`/account` in Italian.**
+
+Reliability of modules
+- **Idempotency keys on writes,** so an agent that retries after a timeout does not create the same thing twice.
+- **Tracing across modules:** the correlation id is in the logs already. Carrying it from one module to the next with OpenTelemetry would let a request be followed along the whole chain.
+
+Later
+- **Modules by other developers,** with a review before publishing, versions pinned by the customer and revenue sharing. The catalog already indexes releases, so the road is there, but it changes the kind of product.
 
 ## Development
 

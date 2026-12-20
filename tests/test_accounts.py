@@ -768,7 +768,7 @@ def test_old_token_requests_are_purged(issuing, clerk, audience, monkeypatch):
             )
         )
         session.commit()
-    monkeypatch.setattr(accounts, "_last_purge", 0.0)
+    monkeypatch.setattr(accounts, "_last_purge", float("-inf"))
     exchange(issuing, token, audience)
     audiences = [i["audience"] for i in exchanges_of(issuing, clerk)["items"]]
     assert audiences == [audience]

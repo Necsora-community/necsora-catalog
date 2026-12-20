@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-20
+
+### Fixed
+- The deletion of old token requests did not run during the first hour after the machine started (the timer compared against the uptime). It now runs on the first request. 0.8.0 has no other change.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added

@@ -220,7 +220,7 @@ class ExchangeError(Exception):
         self.token = token  # the agent token that made the request, once it is known
 
 
-_last_purge = 0.0
+_last_purge = float("-inf")  # never purged yet
 PURGE_EVERY = 3600.0
 
 

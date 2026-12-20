@@ -42,10 +42,10 @@ async def report_principal(
         if any(hmac.compare_digest(digest, known) for known in hashes):
             principal = Principal(
                 subject=f"report-key:{digest[:8]}",
-                tenant_id="default",
+                customer_id="default",
                 scopes=frozenset({REPORT_SCOPE}),
             )
-            context.tenant_id.set(principal.tenant_id)
+            context.customer_id.set(principal.customer_id)
             request.state.principal = principal
             return principal
     principal = await get_principal(request, credentials)

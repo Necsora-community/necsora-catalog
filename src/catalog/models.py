@@ -148,6 +148,7 @@ class Deployment(Base):
 
 USER_ROLES = ("user", "admin")
 USER_STATUSES = ("pending", "active", "disabled")
+ACCESS_LEVELS = ("read", "admin")
 
 
 class User(Base):
@@ -160,6 +161,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True)
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
+    customer_id: Mapped[str] = mapped_column(String(64), unique=True)  # the `tid` of their tokens
     role: Mapped[str] = mapped_column(String(10), default="user")  # one of USER_ROLES
     status: Mapped[str] = mapped_column(String(10))  # one of USER_STATUSES
     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
@@ -171,7 +173,10 @@ class User(Base):
 
 
 class UserToken(Base):
-    """A read-only access token an agent uses on behalf of a user. Only its hash is stored."""
+    """An access token an agent uses on behalf of a user. Only its hash is stored.
+
+    On the catalog itself it only ever reads. ``access`` says what it can ask the catalog to
+    sign for the other components: ``read`` or ``admin`` (read and change)."""
 
     __tablename__ = "user_tokens"
 
@@ -180,6 +185,7 @@ class UserToken(Base):
     name: Mapped[str] = mapped_column(String(100))
     prefix: Mapped[str] = mapped_column(String(16))  # first characters, to recognise it in a list
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    access: Mapped[str] = mapped_column(String(10), default="read")  # ACCESS_LEVELS
     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
     last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

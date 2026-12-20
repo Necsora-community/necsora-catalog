@@ -1,8 +1,10 @@
-"""People and their agent tokens.
+"""People, their customer tenant and their agent tokens.
 
 People sign up and sign in with Clerk (on the account page). The catalog keeps its own record
-of each person and issues read-only tokens that an agent presents on the person's behalf.
-Only the SHA-256 of a token is stored.
+of each person, gives them a **customer tenant** (the ``tid`` of the tokens issued for them)
+and issues the tokens an agent presents on the person's behalf. Only the SHA-256 of a token is
+stored. On the catalog an agent token only reads; it can also be exchanged for a short-lived
+signed token for another component (see ``exchange``).
 """
 
 from __future__ import annotations
@@ -21,7 +23,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import COMPONENT
-from .models import User, UserToken
+from .models import ACCESS_LEVELS, Component, User, UserToken
+from .signing import SigningKeys
 
 TOKEN_PREFIX = "ncat_"
 READ_SCOPE = f"{COMPONENT}:read"
@@ -38,6 +41,11 @@ def new_token() -> str:
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def new_customer_id() -> str:
+    """Opaque and short, valid as a tenant identifier (``c_`` and 20 hexadecimal digits)."""
+    return "c_" + secrets.token_hex(10)
 
 
 @dataclass(frozen=True)
@@ -108,6 +116,7 @@ def sign_in(
     if user is None:
         user = User(
             id=new_ulid(),
+            customer_id=new_customer_id(),
             clerk_user_id=identity.clerk_user_id,
             email=identity.email,
             role="admin" if is_admin else "user",
@@ -126,10 +135,12 @@ def sign_in(
 
 
 def create_token(
-    session: Session, user: User, *, name: str, days: int, max_days: int
+    session: Session, user: User, *, name: str, days: int, max_days: int, access: str = "read"
 ) -> tuple[UserToken, str]:
     if user.status != "active":
         raise Forbidden("Your account is not active yet")
+    if access not in ACCESS_LEVELS:
+        raise Forbidden(f"Access is one of: {', '.join(ACCESS_LEVELS)}")
     if not 1 <= days <= max_days:
         raise Forbidden(f"A token lasts between 1 and {max_days} days")
     token = new_token()
@@ -139,6 +150,7 @@ def create_token(
         name=name,
         prefix=token[: len(TOKEN_PREFIX) + 4],
         token_hash=hash_token(token),
+        access=access,
         created_at=now(),
         expires_at=now() + timedelta(days=days),
     )
@@ -156,11 +168,27 @@ def revoke_token(session: Session, user: User, token_id: str, *, as_admin: bool 
         session.commit()
 
 
+def find_active_token(session: Session, token: str) -> UserToken:
+    """The stored token for a presented one, if it is valid and its owner is active."""
+    row = session.scalar(select(UserToken).where(UserToken.token_hash == hash_token(token)))
+    moment = now()
+    if row is None or row.revoked_at is not None:
+        raise Unauthorized("The token is not valid")
+    if row.expires_at <= moment:
+        raise Unauthorized("The token has expired")
+    if row.user.status != "active":
+        raise Unauthorized("The account is not active")
+    if row.last_used_at is None or moment - row.last_used_at > LAST_USED_RESOLUTION:
+        row.last_used_at = moment
+        session.commit()
+    return row
+
+
 class UserTokenVerifier:
     """Accepts agent tokens issued by the catalog, and hands anything else to the OIDC verifier.
 
     It replaces ``app.state.token_verifier``, so it protects the REST API and the MCP endpoint
-    alike. An agent token only ever carries the read scope.
+    alike. On the catalog itself an agent token only ever carries the read scope.
     """
 
     def __init__(self, inner: Any, session_factory: sessionmaker[Session]) -> None:
@@ -171,24 +199,67 @@ class UserTokenVerifier:
         if not token.startswith(TOKEN_PREFIX):
             return self.inner.verify(token)
         with self.session_factory() as session:
-            row = session.scalar(select(UserToken).where(UserToken.token_hash == hash_token(token)))
-            moment = now()
-            if row is None or row.revoked_at is not None:
-                raise Unauthorized("The token is not valid")
-            if row.expires_at <= moment:
-                raise Unauthorized("The token has expired")
-            user = row.user
-            if user.status != "active":
-                raise Unauthorized("The account is not active")
-            if row.last_used_at is None or moment - row.last_used_at > LAST_USED_RESOLUTION:
-                row.last_used_at = moment
-                session.commit()
+            row = find_active_token(session, token)
             return Principal(
-                subject=f"user:{user.id}",
-                tenant_id="default",
+                subject=f"user:{row.user.id}",
+                customer_id=row.user.customer_id,
                 scopes=frozenset({READ_SCOPE}),
-                claims={"email": user.email, "token": row.name, "token_id": row.id},
+                claims={"email": row.user.email, "token": row.name, "token_id": row.id},
             )
+
+
+class ExchangeError(Exception):
+    """An OAuth error (RFC 6749 section 5.2) for the token endpoint."""
+
+    def __init__(self, error: str, description: str, status: int = 400) -> None:
+        super().__init__(description)
+        self.error, self.description, self.status = error, description, status
+
+
+def exchange(
+    session: Session,
+    keys: SigningKeys,
+    *,
+    issuer: str,
+    subject_token: str,
+    audience: str,
+    scope: str | None,
+    lifetime: int,
+) -> tuple[str, int, str]:
+    """Swap an agent token for a short-lived token signed by the catalog for one component.
+
+    The signed token carries the person's customer tenant (``tid``), only scopes of that
+    component that the agent token allows, and the agent token as the acting party (``act``).
+    Returns (token, seconds it lasts, granted scope).
+    """
+    if not subject_token.startswith(TOKEN_PREFIX):
+        raise ExchangeError("invalid_grant", "The subject token is not a catalog agent token", 401)
+    try:
+        row = find_active_token(session, subject_token)
+    except Unauthorized as exc:
+        raise ExchangeError("invalid_grant", str(exc), 401) from exc
+    if audience == COMPONENT or session.get(Component, audience) is None:
+        raise ExchangeError("invalid_target", f"'{audience}' is not a component in the catalog")
+    allowed = {f"{audience}:read"} | ({f"{audience}:admin"} if row.access == "admin" else set())
+    wanted = set(scope.split()) if scope else allowed
+    if not wanted <= allowed:
+        extra = ", ".join(sorted(wanted - allowed))
+        raise ExchangeError("invalid_scope", f"The agent token does not allow: {extra}")
+    moment = now()
+    granted = " ".join(sorted(wanted))
+    claims = {
+        "iss": issuer,
+        "sub": f"user:{row.user.id}",
+        "aud": audience,
+        "scope": granted,
+        "tid": row.user.customer_id,
+        "act": {"sub": f"token:{row.id}"},
+        "jti": new_ulid(),
+        "iat": int(moment.timestamp()),
+        "nbf": int(moment.timestamp()),
+        "exp": int((moment + timedelta(seconds=lifetime)).timestamp()),
+    }
+    return keys.sign(claims), lifetime, granted
 
 
 def attach(app: FastAPI) -> None:

@@ -3,7 +3,7 @@
 # Use it with:  docker compose -f docker-compose.tunnel.yaml up -d
 services:
   catalog:
-    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.5.3}
+    image: ghcr.io/necsora-community/necsora-catalog:${CATALOG_VERSION:-0.6.0}
     restart: unless-stopped
     environment:
       DB_URL: postgresql://catalog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/catalog
@@ -20,7 +20,13 @@ services:
       NECSORA_CATALOG_PUBLIC_URL: ${NECSORA_CATALOG_PUBLIC_URL:-}
       NECSORA_CATALOG_ADMIN_EMAILS: ${NECSORA_CATALOG_ADMIN_EMAILS:-}
       NECSORA_CATALOG_REQUIRE_APPROVAL: ${NECSORA_CATALOG_REQUIRE_APPROVAL:-true}
+      NECSORA_CATALOG_SIGNING_KEY_FILE: ${NECSORA_CATALOG_SIGNING_KEY_FILE:-}
+      NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE: ${NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE:-}
+      NECSORA_CATALOG_ACCESS_TOKEN_SECONDS: ${NECSORA_CATALOG_ACCESS_TOKEN_SECONDS:-3600}
       LOG_LEVEL: info
+    volumes:
+      # Signing keys (read-only). Put signing-key.pem here: python -m catalog.signing
+      - ${CATALOG_KEYS_DIR:-./keys}:/run/keys:ro
     depends_on:
       db:
         condition: service_healthy

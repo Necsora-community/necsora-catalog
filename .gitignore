@@ -7,3 +7,5 @@ dist/
 build/
 *.db
 .env
+deploy/keys/
+*.pem

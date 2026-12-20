@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-20
+
+The catalog becomes the token issuer of the platform: people still sign up and sign in with Clerk, and agents use their catalog token to get short-lived tokens for the other components.
+
+### Added
+- **Customer tenant**: every person gets an opaque `customerId` (`c_...`) at their first sign-in; existing users get one with migration 0005. It is the `tid` of the tokens issued for them
+- **Token exchange** (`POST /oauth/token`, RFC 8693): an agent token (`ncat_...`) is swapped for a token signed by the catalog, valid for one component and one hour, carrying `tid`, the allowed scopes and the agent token as `act`
+- OIDC discovery (`/.well-known/openid-configuration`) and public keys (`/.well-known/jwks.json`, ES256), so components verify these tokens like any other OIDC token, with no secret and no call to the catalog
+- Agent tokens have an access level: `read` (default) or `admin` (may ask for the component's `:admin` scope). On the catalog itself they still only read
+- Signing keys: `NECSORA_CATALOG_SIGNING_KEY_FILE`, `NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE` (rotation), `NECSORA_CATALOG_ACCESS_TOKEN_SECONDS`, and `python -m catalog.signing` to generate a key. Without a key, issuing is off
+- The account page shows the customer tenant and lets you pick the access level
+
+### Changed
+- Uses `necsora-core` 0.4.0 (`Principal.customer_id`) and `necsora-conventions` 0.5.0
+
+### Upgrade
+- Migration 0005 adds `users.customer_id` and `user_tokens.access` (existing tokens stay `read`)
+- To enable issuing, generate a key file, mount it read-only and set `NECSORA_CATALOG_SIGNING_KEY_FILE`
+
 ## [0.5.3] - 2026-12-19
 
 ### Fixed

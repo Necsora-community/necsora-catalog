@@ -307,3 +307,217 @@ def test_token_lifetime_is_limited(web, clerk):
 def test_oidc_tokens_still_work(web, issuer):
     headers = issuer.headers(scopes=[f"{COMPONENT}:read"])
     assert web.get("/v1/components", headers=headers).status_code == 200
+
+
+# --- the catalog as token issuer ---------------------------------------------------------
+
+
+@pytest.fixture
+def issuing(make_client, tmp_path):
+    from catalog.signing import generate_pem
+
+    key = tmp_path / "signing-key.pem"
+    key.write_bytes(generate_pem())
+    app = make_client(necsora_catalog_signing_key_file=str(key))
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        app.state.indexer.sync()
+        test_client.app = app
+        yield test_client
+
+
+GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
+
+
+def agent_token(web, clerk, email="ada@example.test", **kwargs) -> str:
+    sign_in(web, clerk, email=email)
+    activate(web, email)
+    response = make_token(web, clerk, **kwargs)
+    assert response.status_code == 201, response.text
+    return response.json()["token"]
+
+
+def exchange(web, token, audience="necsora-identity", **extra):
+    form = {"grant_type": GRANT, "subject_token": token, "audience": audience, **extra}
+    return web.post("/oauth/token", data=form)
+
+
+@pytest.fixture
+def audience(issuing):
+    """The name of a component the catalog knows, other than the catalog itself."""
+    from catalog.models import Component
+
+    with issuing.app.state.session_factory() as session:
+        return next(c.name for c in session.scalars(select(Component)) if c.name != COMPONENT)
+
+
+def test_discovery_and_public_keys(issuing):
+    config = issuing.get("/.well-known/openid-configuration").json()
+    assert config["issuer"] == ORIGIN
+    assert config["jwks_uri"] == f"{ORIGIN}/.well-known/jwks.json"
+    assert config["token_endpoint"] == f"{ORIGIN}/oauth/token"
+    keys = issuing.get("/.well-known/jwks.json").json()["keys"]
+    assert len(keys) == 1
+    assert keys[0]["kty"] == "EC" and keys[0]["alg"] == "ES256" and keys[0]["kid"]
+    assert "d" not in keys[0]  # never the private part
+
+
+def test_issuing_is_off_without_a_key(web):
+    assert web.get("/.well-known/jwks.json").status_code == 503
+    assert web.get("/.well-known/openid-configuration").status_code == 503
+    assert exchange(web, "ncat_x").status_code == 503
+
+
+def test_oauth_routes_are_not_in_the_contract(issuing):
+    paths = issuing.get("/openapi.json").json()["paths"]
+    assert not [p for p in paths if p.startswith(("/oauth", "/.well-known"))]
+
+
+def test_every_person_gets_their_own_customer_tenant(web, clerk):
+    first = sign_in(web, clerk, sub="user_1", email="a@example.test").json()
+    second = sign_in(web, clerk, sub="user_2", email="b@example.test").json()
+    again = sign_in(web, clerk, sub="user_1", email="a@example.test").json()
+    assert first["customerId"].startswith("c_") and len(first["customerId"]) == 22
+    assert first["customerId"] != second["customerId"]
+    assert again["customerId"] == first["customerId"]
+
+
+def test_exchange_gives_a_signed_token_a_component_accepts(issuing, clerk, audience):
+    from necsora_core.auth import TokenVerifier
+
+    token = agent_token(issuing, clerk)
+    me = sign_in(issuing, clerk).json()
+    response = exchange(issuing, token, audience)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["token_type"] == "Bearer" and body["expires_in"] == 3600
+    assert body["scope"] == f"{audience}:read"
+    assert response.headers["cache-control"] == "no-store"
+
+    # a component verifies it exactly as it verifies any OIDC token: with the published keys
+    jwks = jwt.PyJWKSet.from_dict(issuing.get("/.well-known/jwks.json").json())
+    verifier = TokenVerifier(
+        issuer=ORIGIN,
+        audience=audience,
+        key_resolver=lambda t: jwks[jwt.get_unverified_header(t)["kid"]].key,
+    )
+    principal = verifier.verify(body["access_token"])
+    assert principal.customer_id == me["customerId"]
+    assert principal.scopes == {f"{audience}:read"}
+    assert principal.subject == f"user:{me['id']}"
+    assert principal.actor.startswith("token:")
+    claims = principal.claims
+    assert claims["exp"] - claims["iat"] == 3600 and claims["jti"]
+    assert "email" not in claims  # components do not need to know it
+
+
+def test_other_audiences_and_tampered_tokens_are_refused(issuing, clerk, audience):
+    from necsora_core.auth import TokenVerifier
+    from necsora_core.errors import Unauthorized
+
+    token = agent_token(issuing, clerk)
+    access = exchange(issuing, token, audience).json()["access_token"]
+    jwks = jwt.PyJWKSet.from_dict(issuing.get("/.well-known/jwks.json").json())
+    resolver = lambda t: jwks[jwt.get_unverified_header(t)["kid"]].key  # noqa: E731
+    elsewhere = TokenVerifier(issuer=ORIGIN, audience="another-component", key_resolver=resolver)
+    with pytest.raises(Unauthorized):
+        elsewhere.verify(access)
+    forged = access[:-4] + ("AAAA" if not access.endswith("AAAA") else "BBBB")
+    with pytest.raises(Unauthorized):
+        TokenVerifier(issuer=ORIGIN, audience=audience, key_resolver=resolver).verify(forged)
+
+
+def test_a_read_token_cannot_get_admin_scope(issuing, clerk, audience):
+    token = agent_token(issuing, clerk)
+    response = exchange(issuing, token, audience, scope=f"{audience}:admin")
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_scope"
+    assert exchange(issuing, token, audience, scope="somebody-else:read").status_code == 400
+
+
+def test_an_admin_token_can_get_read_and_admin_or_just_one(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, access="admin")
+    assert exchange(issuing, token, audience).json()["scope"] == f"{audience}:admin {audience}:read"
+    only = exchange(issuing, token, audience, scope=f"{audience}:read")
+    assert only.json()["scope"] == f"{audience}:read"
+
+
+def test_admin_access_still_only_reads_on_the_catalog(issuing, clerk):
+    token = agent_token(issuing, clerk, access="admin")
+    assert issuing.get("/v1/components", headers=bearer(token)).status_code == 200
+    assert issuing.post("/v1/syncs", headers=bearer(token)).status_code == 403
+
+
+def test_access_must_be_read_or_admin(issuing, clerk):
+    sign_in(issuing, clerk)
+    activate(issuing)
+    assert make_token(issuing, clerk, access="root").status_code == 422
+    listed = issuing.get("/account/api/tokens", headers=bearer(session_token(clerk))).json()
+    assert listed["items"] == []
+
+
+def test_unknown_audience_and_the_catalog_itself_are_refused(issuing, clerk):
+    token = agent_token(issuing, clerk)
+    for audience in ("not-a-component", COMPONENT):
+        response = exchange(issuing, token, audience)
+        assert response.status_code == 400 and response.json()["error"] == "invalid_target"
+
+
+def test_exchange_refuses_bad_requests(issuing, clerk, audience):
+    token = agent_token(issuing, clerk)
+    assert issuing.post("/oauth/token", data={"grant_type": "password"}).json()["error"] == (
+        "unsupported_grant_type"
+    )
+    missing = issuing.post("/oauth/token", data={"grant_type": GRANT, "audience": audience})
+    assert missing.json()["error"] == "invalid_request"
+    for bad in ("ncat_wrong", "not-an-agent-token"):
+        response = exchange(issuing, bad, audience)
+        assert response.status_code == 401 and response.json()["error"] == "invalid_grant"
+    assert exchange(issuing, token, audience).status_code == 200
+
+
+def test_revoked_expired_and_disabled_tokens_cannot_be_exchanged(issuing, clerk, audience):
+    token = agent_token(issuing, clerk)
+    with issuing.app.state.session_factory() as session:
+        row = session.scalar(select(UserToken))
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    assert exchange(issuing, token, audience).status_code == 401
+    with issuing.app.state.session_factory() as session:
+        row = session.scalar(select(UserToken))
+        row.expires_at = datetime.now(UTC) + timedelta(days=1)
+        row.revoked_at = datetime.now(UTC)
+        session.commit()
+    assert exchange(issuing, token, audience).status_code == 401
+    with issuing.app.state.session_factory() as session:
+        row = session.scalar(select(UserToken))
+        row.revoked_at = None
+        row.user.status = "disabled"
+        session.commit()
+    assert exchange(issuing, token, audience).status_code == 401
+
+
+def test_a_rotated_key_stays_published_until_removed(make_client, tmp_path):
+    from catalog.signing import SigningKeys, generate_pem
+
+    old, new = tmp_path / "old.pem", tmp_path / "new.pem"
+    old.write_bytes(generate_pem())
+    new.write_bytes(generate_pem())
+    only_old = SigningKeys.from_files(str(old))
+    rotated = SigningKeys.from_files(str(new), str(old))
+    assert rotated.kid != only_old.kid
+    assert [k["kid"] for k in rotated.jwks()["keys"]] == [rotated.kid, only_old.kid]
+    token = only_old.sign({"sub": "x"})  # signed before the rotation
+    keys = jwt.PyJWKSet.from_dict(rotated.jwks())
+    key = keys[jwt.get_unverified_header(token)["kid"]].key
+    assert jwt.decode(token, key, algorithms=["ES256"])["sub"] == "x"
+
+
+def test_a_bad_signing_key_is_a_clear_error(tmp_path):
+    from catalog.signing import SigningKeyError, SigningKeys
+
+    bad = tmp_path / "bad.pem"
+    bad.write_text("not a key")
+    with pytest.raises(SigningKeyError):
+        SigningKeys.from_files(str(bad))
+    with pytest.raises(SigningKeyError):
+        SigningKeys.from_files(str(tmp_path / "missing.pem"))

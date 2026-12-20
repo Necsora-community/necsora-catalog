@@ -130,6 +130,8 @@ flowchart LR
 | `NECSORA_CATALOG_PUBLIC_URL` | — | Public origin of the catalog; the account API accepts only sessions issued for it |
 | `NECSORA_CATALOG_ADMIN_EMAILS` | — | Comma-separated emails that become active administrators at first sign-in |
 | `NECSORA_CATALOG_REQUIRE_APPROVAL` | `true` | New people wait for an administrator to approve them |
+| `NECSORA_CATALOG_SIGNING_KEY_FILE`, `NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE` | unset | PEM files (EC P-256) with the key the catalog signs component tokens with, and the previous one while rotating; unset disables token issuing |
+| `NECSORA_CATALOG_ACCESS_TOKEN_SECONDS` | `3600` | Lifetime of the tokens signed for components |
 | `NECSORA_CATALOG_TOKEN_DEFAULT_DAYS`, `NECSORA_CATALOG_TOKEN_MAX_DAYS` | `90`, `365` | Lifetime of an agent token |
 | `NECSORA_CATALOG_SYNC_INTERVAL` | `86400` | Seconds between full syncs; `0` disables them |
 | `NECSORA_CATALOG_SYNC_ON_START` | `true` | Full sync at startup |
@@ -154,7 +156,24 @@ Agents read the catalog with a token that belongs to a person. People register a
 2. An active person creates a token for each agent (name, lifetime) and copies it: it is shown once, only its SHA-256 is stored.
 3. The agent sends `Authorization: Bearer ncat_...` to the REST API and to `/mcp`. The token is read-only (scope `necsora-catalog:read`), expires, and can be revoked; disabling the person stops all their tokens at once.
 
+4. Each person has a **customer tenant** (`c_...`, shown on the page), assigned at their first sign-in. It is the `tid` of every token issued for them, and what components use to separate customers and to meter usage.
+
 Agents cannot create tokens: `/account/api` accepts only a Clerk session. These routes are not part of the public contract (no OpenAPI, no MCP tools).
+
+### Tokens for the other components
+
+The catalog is also the token issuer of the platform. A person creates the agent token with **read only** or **read and change** access. On the catalog itself it only ever reads. For any other component the agent exchanges it (RFC 8693) for a token signed by the catalog that lasts an hour:
+
+```bash
+curl -s https://catalog.example.com/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=ncat_... -d audience=necsora-identity
+# {"access_token": "eyJ...", "token_type": "Bearer", "expires_in": 3600, "scope": "necsora-identity:read"}
+```
+
+The signed token carries the person's customer tenant (`tid`), only scopes of that component that the agent token allows (`<component>:read`, and `<component>:admin` for a read-and-change token; ask for fewer with `scope=`) and the agent token as the acting party (`act`). The audience must be a component the catalog knows. Components need no secret and no call to the catalog to verify it: configure them with `OIDC_ISSUER_URL=https://catalog.example.com` and `OIDC_AUDIENCE=<component name>`, and they find the public keys through `/.well-known/openid-configuration`.
+
+Signing key: `python -m catalog.signing > signing-key.pem` (mode 600, never in the repository or the image), then `NECSORA_CATALOG_SIGNING_KEY_FILE=/path/signing-key.pem`. To rotate, generate a new one, point the variable at it and the old one at `NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE`; remove that after `NECSORA_CATALOG_ACCESS_TOKEN_SECONDS`. If the catalog is down nobody gets new tokens, but the ones already issued work until they expire.
 
 Clerk setup (once): in the Clerk dashboard require email verification and the first and last name at sign-up, and add these claims under *Sessions → Customize session token*, because the catalog reads the person's details from the session and never calls Clerk with a secret key:
 

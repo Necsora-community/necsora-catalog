@@ -28,11 +28,12 @@ from . import (
     handlers,
     webhook,
 )
-from .api import account, routes
+from .api import account, oauth, routes
 from .db import make_engine, run_migrations
 from .indexer import Indexer
 from .models import event_tables
 from .settings import Settings
+from .signing import SigningKeys
 from .sources import ComponentSource, GitHubSource, LocalSource
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,14 @@ def build_app(settings: Settings | None = None, source: ComponentSource | None =
     app.state.indexer = indexer
     app.state.source = source
     accounts.attach(app)
+    app.state.signing_keys = (
+        SigningKeys.from_files(
+            settings.necsora_catalog_signing_key_file,
+            settings.necsora_catalog_signing_key_previous_file,
+        )
+        if settings.necsora_catalog_signing_key_file
+        else None
+    )
     app.state.session_verifier = None
     if settings.necsora_catalog_clerk_publishable_key and settings.oidc_issuer_url:
         app.state.session_verifier = accounts.SessionVerifier(
@@ -133,5 +142,6 @@ def build_app(settings: Settings | None = None, source: ComponentSource | None =
         )
     app.include_router(routes.router, prefix="/v1", tags=["catalog"])
     app.include_router(account.router)
+    app.include_router(oauth.router)
     app.include_router(webhook.router)
     return app

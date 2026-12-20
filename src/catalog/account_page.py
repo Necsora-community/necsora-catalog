@@ -38,10 +38,14 @@ PAGE = """<!doctype html>
 
   <section id="tokens" hidden>
     <h2>Agent tokens</h2>
-    <p class="note">A token lets an agent read the catalog as you. It cannot change anything.
-       Send it as <code>Authorization: Bearer &lt;token&gt;</code>, also to the MCP endpoint <code>/mcp</code>.</p>
+    <p class="note">A token lets an agent act as you. On the catalog it only reads: send it as
+       <code>Authorization: Bearer &lt;token&gt;</code>, also to the MCP endpoint <code>/mcp</code>.
+       For any other component the agent exchanges it at <code>/oauth/token</code> for a signed
+       token that lasts an hour. Your customer tenant: <code id="customer"></code></p>
     <form id="newtoken">
       <input id="tname" placeholder="Agent name" maxlength="100" required>
+      <label>access <select id="taccess"><option value="read">read only</option>
+        <option value="admin">read and change</option></select></label>
       <label>valid for <input id="tdays" type="number" min="1" value="__DEFAULT_DAYS__" style="width:5rem"> days</label>
       <button>Create token</button>
     </form>
@@ -49,7 +53,7 @@ PAGE = """<!doctype html>
       <p class="ok">Copy this token now: it will not be shown again.</p>
       <pre id="tvalue"></pre>
     </div>
-    <table><thead><tr><th>Name</th><th>Token</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+    <table><thead><tr><th>Name</th><th>Token</th><th>Access</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
       <tbody id="tlist"></tbody></table>
   </section>
 
@@ -89,6 +93,7 @@ async function refresh() {
   const me = await api("GET", "/me");
   $("who").textContent = `${[me.firstName, me.lastName].filter(Boolean).join(" ") || me.email} (${me.email})`;
   const active = me.status === "active";
+  $("customer").textContent = me.customerId;
   $("pending").hidden = me.status !== "pending";
   $("tokens").hidden = !active;
   $("admin").hidden = !(active && me.role === "admin");
@@ -97,7 +102,7 @@ async function refresh() {
     const list = await api("GET", "/tokens");
     $("tlist").replaceChildren(...list.items.map((t) => {
       const tr = document.createElement("tr");
-      cell(tr, t.name); cell(tr, t.prefix + "...");
+      cell(tr, t.name); cell(tr, t.prefix + "..."); cell(tr, t.access);
       cell(tr, t.revokedAt ? "revoked" : when(t.expiresAt)); cell(tr, when(t.lastUsedAt));
       const td = cell(tr, "");
       if (!t.revokedAt) action(td, "Revoke", () => api("DELETE", "/tokens/" + t.id));
@@ -138,7 +143,7 @@ window.addEventListener("load", async () => {
   $("newtoken").onsubmit = async (event) => {
     event.preventDefault();
     try {
-      const t = await api("POST", "/tokens", { name: $("tname").value, days: Number($("tdays").value) });
+      const t = await api("POST", "/tokens", { name: $("tname").value, days: Number($("tdays").value), access: $("taccess").value });
       $("tvalue").textContent = t.token; $("created").hidden = false; $("tname").value = "";
       await refresh();
     } catch (e) { say(e.message, "error"); }

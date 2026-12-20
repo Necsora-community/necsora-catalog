@@ -2,7 +2,7 @@ apiVersion: necsora.com/v0
 kind: Component
 metadata:
   name: necsora-catalog
-  version: 0.5.3
+  version: 0.6.0
   description: "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
   license: AGPL-3.0-only
   repository: https://github.com/Necsora-community/necsora-catalog
@@ -13,7 +13,7 @@ metadata:
   maturity: experimental
 
 runtime:
-  image: ghcr.io/necsora-community/necsora-catalog:0.5.3
+  image: ghcr.io/necsora-community/necsora-catalog:0.6.0
   port: 8080
 
 provides:
@@ -69,6 +69,15 @@ config:
   - name: NECSORA_CATALOG_REQUIRE_APPROVAL
     description: New users wait for an administrator to approve them
     default: true
+  - name: NECSORA_CATALOG_SIGNING_KEY_FILE
+    description: PEM file with the EC P-256 private key the catalog signs component tokens with; unset disables token issuing (python -m catalog.signing generates one)
+    secret: true
+  - name: NECSORA_CATALOG_SIGNING_KEY_PREVIOUS_FILE
+    description: PEM file with the previous signing key, kept published while tokens signed with it are still valid after a rotation
+    secret: true
+  - name: NECSORA_CATALOG_ACCESS_TOKEN_SECONDS
+    description: Lifetime of the tokens the catalog signs for components, in seconds
+    default: 3600
   - name: NECSORA_CATALOG_TOKEN_DEFAULT_DAYS
     description: Default lifetime of an agent token, in days
     default: 90

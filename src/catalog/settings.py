@@ -61,6 +61,19 @@ class Settings(ComponentSettings):
     necsora_catalog_require_approval: bool = Field(
         default=True, description="New users wait for an administrator to approve them"
     )
+    necsora_catalog_signing_key_file: str | None = Field(
+        default=None,
+        description="PEM file with the EC (P-256) private key the catalog signs component "
+        "tokens with; unset disables token issuing",
+    )
+    necsora_catalog_signing_key_previous_file: str | None = Field(
+        default=None,
+        description="PEM file with the previous key (only its public part is published), kept "
+        "while tokens signed with it are still valid after a rotation",
+    )
+    necsora_catalog_access_token_seconds: int = Field(
+        default=3600, ge=60, le=86400, description="Lifetime of the tokens signed for components"
+    )
     necsora_catalog_token_default_days: int = Field(default=90, ge=1)
     necsora_catalog_token_max_days: int = Field(default=365, ge=1)
     necsora_catalog_sync_on_start: bool = Field(

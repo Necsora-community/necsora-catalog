@@ -37,6 +37,7 @@ class Me(Out):
     email: str
     first_name: str | None
     last_name: str | None
+    customer_id: str
     role: str
     status: str
 
@@ -45,6 +46,7 @@ class TokenInfo(Out):
     id: str
     name: str
     prefix: str
+    access: str
     created_at: datetime
     expires_at: datetime
     last_used_at: datetime | None
@@ -66,6 +68,7 @@ class UserList(Out):
 class NewToken(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     days: int | None = Field(default=None, ge=1)
+    access: Literal["read", "admin"] = "read"
 
 
 class UserUpdate(BaseModel):
@@ -143,6 +146,7 @@ def create_token(
         name=body.name.strip(),
         days=body.days or settings.necsora_catalog_token_default_days,
         max_days=settings.necsora_catalog_token_max_days,
+        access=body.access,
     )
     return TokenCreated(**TokenInfo.model_validate(row).model_dump(), token=token)
 

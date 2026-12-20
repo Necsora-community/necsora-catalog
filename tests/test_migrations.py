@@ -17,7 +17,7 @@ def test_migrations_are_idempotent(client):
     run_migrations(engine)  # already applied at startup: must be a no-op
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0006"
+    assert version == "0007"
 
 
 def test_existing_users_get_a_customer_tenant(tmp_path):

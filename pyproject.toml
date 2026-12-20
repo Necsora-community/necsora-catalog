@@ -1,6 +1,6 @@
 [project]
 name = "catalog"
-version = "0.7.0"
+version = "0.8.0"
 description = "Catalog of Necsora components: discover, inspect and compose them through REST and MCP"
 readme = "README.md"
 license = "AGPL-3.0-only"

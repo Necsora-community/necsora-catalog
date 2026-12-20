@@ -75,6 +75,9 @@ class Settings(ComponentSettings):
         default=3600, ge=60, le=86400, description="Lifetime of the tokens signed for components"
     )
     necsora_catalog_token_default_days: int = Field(default=90, ge=1)
+    necsora_catalog_exchange_retention_days: int = Field(
+        default=90, ge=1, description="How long the list of token requests is kept"
+    )
     necsora_catalog_token_max_days: int = Field(default=365, ge=1)
     necsora_catalog_sync_on_start: bool = Field(
         default=True, description="Run a full sync at startup"

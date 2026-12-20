@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,11 +20,11 @@ import jwt
 from fastapi import FastAPI
 from necsora_core import Forbidden, NotFound, Principal, new_ulid
 from necsora_core.errors import Unauthorized
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import COMPONENT, modules
-from .models import ACCESS_LEVELS, Component, User, UserToken
+from .models import ACCESS_LEVELS, Component, TokenExchange, User, UserToken
 from .signing import SigningKeys
 
 TOKEN_PREFIX = "ncat_"
@@ -211,9 +212,16 @@ class UserTokenVerifier:
 class ExchangeError(Exception):
     """An OAuth error (RFC 6749 section 5.2) for the token endpoint."""
 
-    def __init__(self, error: str, description: str, status: int = 400) -> None:
+    def __init__(
+        self, error: str, description: str, status: int = 400, *, token: UserToken | None = None
+    ) -> None:
         super().__init__(description)
         self.error, self.description, self.status = error, description, status
+        self.token = token  # the agent token that made the request, once it is known
+
+
+_last_purge = 0.0
+PURGE_EVERY = 3600.0
 
 
 def exchange(
@@ -225,13 +233,84 @@ def exchange(
     audience: str,
     scope: str | None,
     lifetime: int,
+    retention_days: int = 90,
 ) -> tuple[str, int, str]:
     """Swap an agent token for a short-lived token signed by the catalog for one component.
 
     The signed token carries the person's customer tenant (``tid``), only scopes of that
     component that the agent token allows, and the agent token as the acting party (``act``).
     Returns (token, seconds it lasts, granted scope).
+
+    Every request made with a valid agent token is kept in ``token_exchanges`` (issued or
+    refused, and why) for ``retention_days``.
     """
+    try:
+        token, seconds, granted, jti, who = _exchange(
+            session, keys, issuer, subject_token, audience, scope, lifetime
+        )
+    except ExchangeError as exc:
+        _record(
+            session,
+            exc.token,
+            audience,
+            scope,
+            None,
+            exc.error,
+            exc.description,
+            None,
+            retention_days,
+        )
+        raise
+    _record(session, who, audience, scope, granted, "issued", None, jti, retention_days)
+    return token, seconds, granted
+
+
+def _record(
+    session: Session,
+    row: UserToken | None,
+    audience: str,
+    requested: str | None,
+    granted: str | None,
+    outcome: str,
+    detail: str | None,
+    jti: str | None,
+    retention_days: int,
+) -> None:
+    global _last_purge
+    if row is None:
+        return  # nobody to attribute it to
+    session.add(
+        TokenExchange(
+            id=new_ulid(),
+            at=now(),
+            customer_id=row.user.customer_id,
+            user_id=row.user.id,
+            token_id=row.id,
+            audience=audience[:200],
+            requested_scope=requested[:400] if requested else None,
+            granted_scope=granted,
+            outcome=outcome[:30],
+            detail=detail[:300] if detail else None,
+            jti=jti,
+        )
+    )
+    if time.monotonic() - _last_purge >= PURGE_EVERY:
+        _last_purge = time.monotonic()
+        session.execute(
+            delete(TokenExchange).where(TokenExchange.at < now() - timedelta(days=retention_days))
+        )
+    session.commit()
+
+
+def _exchange(
+    session: Session,
+    keys: SigningKeys,
+    issuer: str,
+    subject_token: str,
+    audience: str,
+    scope: str | None,
+    lifetime: int,
+) -> tuple[str, int, str, str, UserToken]:
     if not subject_token.startswith(TOKEN_PREFIX):
         raise ExchangeError("invalid_grant", "The subject token is not a catalog agent token", 401)
     try:
@@ -239,11 +318,13 @@ def exchange(
     except Unauthorized as exc:
         raise ExchangeError("invalid_grant", str(exc), 401) from exc
     if audience == COMPONENT or session.get(Component, audience) is None:
-        raise ExchangeError("invalid_target", f"'{audience}' is not a component in the catalog")
+        raise ExchangeError(
+            "invalid_target", f"'{audience}' is not a component in the catalog", token=row
+        )
     chosen = modules.chosen_access(session, row.user.customer_id, audience)
     if chosen is None:
         raise ExchangeError(
-            "invalid_target", f"'{audience}' is not turned on for this customer", 403
+            "invalid_target", f"'{audience}' is not turned on for this customer", 403, token=row
         )
     # What the agent token allows, capped by what the customer chose for this component.
     admin = row.access == "admin" and chosen == "admin"
@@ -251,9 +332,10 @@ def exchange(
     wanted = set(scope.split()) if scope else allowed
     if not wanted <= allowed:
         extra = ", ".join(sorted(wanted - allowed))
-        raise ExchangeError("invalid_scope", f"The agent token does not allow: {extra}")
+        raise ExchangeError("invalid_scope", f"The agent token does not allow: {extra}", token=row)
     moment = now()
     granted = " ".join(sorted(wanted))
+    jti = new_ulid()
     claims = {
         "iss": issuer,
         "sub": f"user:{row.user.id}",
@@ -261,12 +343,12 @@ def exchange(
         "scope": granted,
         "tid": row.user.customer_id,
         "act": {"sub": f"token:{row.id}"},
-        "jti": new_ulid(),
+        "jti": jti,
         "iat": int(moment.timestamp()),
         "nbf": int(moment.timestamp()),
         "exp": int((moment + timedelta(seconds=lifetime)).timestamp()),
     }
-    return keys.sign(claims), lifetime, granted
+    return keys.sign(claims), lifetime, granted, jti, row
 
 
 def attach(app: FastAPI) -> None:

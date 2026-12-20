@@ -5,11 +5,11 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 from necsora_core.testing import LocalIssuer
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from catalog import COMPONENT, accounts
 from catalog.account_page import frontend_api
-from catalog.models import Component, User, UserToken
+from catalog.models import Component, TokenExchange, User, UserToken
 
 # pk_test_ + base64("clerk.example.test$")
 PUBLISHABLE_KEY = "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA"
@@ -679,3 +679,106 @@ def test_module_choices_need_a_signed_in_active_person(issuing, clerk, audience)
         headers=bearer(session_token(clerk)),
     )
     assert unknown.status_code == 404
+
+
+# ---- the list of token requests ----------------------------------------------------------
+
+
+def exchanges_of(web, clerk, **who):
+    response = web.get("/account/api/exchanges", headers=bearer(session_token(clerk, **who)))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_token_requests_are_listed_for_their_owner(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, modules=None)
+    exchange(issuing, token, audience)  # refused: the module is not turned on
+    assert turn_on(issuing, clerk, audience, "read").status_code == 200
+    exchange(issuing, token, audience)
+    exchange(issuing, token, "does-not-exist")
+
+    items = exchanges_of(issuing, clerk)["items"]
+    assert [(i["audience"], i["outcome"]) for i in items] == [
+        ("does-not-exist", "invalid_target"),
+        (audience, "issued"),
+        (audience, "invalid_target"),
+    ]
+    assert items[1]["grantedScope"] == f"{audience}:read" and items[1]["tokenName"] == "agent"
+    assert "not turned on" in items[2]["detail"]
+    assert "ncat_" not in str(items)  # never the token
+
+
+def test_a_refused_scope_is_listed_with_what_was_asked(issuing, clerk, audience):
+    token = agent_token(issuing, clerk, modules="read")
+    exchange(issuing, token, audience, scope=f"{audience}:admin")
+    (item,) = exchanges_of(issuing, clerk)["items"]
+    assert item["outcome"] == "invalid_scope" and item["requestedScope"] == f"{audience}:admin"
+    assert item["grantedScope"] is None
+
+
+def test_customers_see_only_their_own_requests(issuing, clerk, audience):
+    ada = agent_token(issuing, clerk)
+    grace = agent_token(issuing, clerk, email="grace@example.test", sub="user_2")
+    exchange(issuing, ada, audience)
+    exchange(issuing, grace, audience)
+    exchange(issuing, grace, audience)
+    assert len(exchanges_of(issuing, clerk)["items"]) == 1
+    assert len(exchanges_of(issuing, clerk, sub="user_2", email="grace@example.test")["items"]) == 2
+
+
+def test_unknown_tokens_leave_no_trace_and_cannot_fill_the_table(issuing, clerk, audience):
+    exchange(issuing, "ncat_" + "x" * 40, audience)
+    exchange(issuing, "junk", audience)
+    agent_token(issuing, clerk)
+    assert exchanges_of(issuing, clerk)["items"] == []
+    with issuing.app.state.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(TokenExchange)) == 0
+
+
+def test_token_requests_can_be_filtered_and_paged(issuing, clerk, audience):
+    token = agent_token(issuing, clerk)
+    for _ in range(3):
+        exchange(issuing, token, audience)
+    exchange(issuing, token, "nope")
+    headers = bearer(session_token(clerk))
+    first = issuing.get("/account/api/exchanges", params={"limit": 3}, headers=headers).json()
+    assert len(first["items"]) == 3 and first["nextCursor"]
+    rest = issuing.get(
+        "/account/api/exchanges", params={"cursor": first["nextCursor"]}, headers=headers
+    ).json()
+    assert len(rest["items"]) == 1 and rest["nextCursor"] is None
+    refused = issuing.get("/account/api/exchanges", params={"outcome": "refused"}, headers=headers)
+    assert [i["audience"] for i in refused.json()["items"]] == ["nope"]
+
+
+def test_old_token_requests_are_purged(issuing, clerk, audience, monkeypatch):
+
+    token = agent_token(issuing, clerk)
+    with issuing.app.state.session_factory() as session:
+        row = session.scalar(select(User).where(User.email == "ada@example.test")).tokens[0]
+        session.add(
+            TokenExchange(
+                id="01A00000000000000000000000",
+                at=accounts.now() - timedelta(days=200),
+                customer_id=row.user.customer_id,
+                user_id=row.user.id,
+                token_id=row.id,
+                audience="old",
+                outcome="issued",
+            )
+        )
+        session.commit()
+    monkeypatch.setattr(accounts, "_last_purge", 0.0)
+    exchange(issuing, token, audience)
+    audiences = [i["audience"] for i in exchanges_of(issuing, clerk)["items"]]
+    assert audiences == [audience]
+
+
+def test_token_requests_need_a_signed_in_active_person(issuing, clerk):
+    assert issuing.get("/account/api/exchanges").status_code == 401
+    sign_in(issuing, clerk, sub="user_9", email="new@example.test")  # pending
+    response = issuing.get(
+        "/account/api/exchanges",
+        headers=bearer(session_token(clerk, sub="user_9", email="new@example.test")),
+    )
+    assert response.status_code == 403

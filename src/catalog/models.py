@@ -225,3 +225,28 @@ class CustomerModule(Base):
     access: Mapped[str] = mapped_column(String(10), default="read")  # ACCESS_LEVELS
     enabled_at: Mapped[datetime] = mapped_column(UTCDateTime())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
+class TokenExchange(Base):
+    """One request for a component token, kept so a customer can see who asked for what.
+
+    Only requests made with a valid agent token are kept (they say whose they are); a request
+    with an unknown, revoked or expired token is refused without leaving a row, so nobody can
+    fill the table with junk. The agent token itself and the signed token are never stored.
+    """
+
+    __tablename__ = "token_exchanges"
+
+    id: Mapped[str] = mapped_column(String(26), primary_key=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    customer_id: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[str] = mapped_column(String(26))
+    token_id: Mapped[str] = mapped_column(String(26))
+    audience: Mapped[str] = mapped_column(String(200))
+    requested_scope: Mapped[str | None] = mapped_column(String(400))
+    granted_scope: Mapped[str | None] = mapped_column(String(400))
+    outcome: Mapped[str] = mapped_column(String(30))  # "issued" or the OAuth error code
+    detail: Mapped[str | None] = mapped_column(String(300))  # why it was refused
+    jti: Mapped[str | None] = mapped_column(String(26))  # the id of the signed token
+
+    __table_args__ = (Index("ix_token_exchanges_customer_id_id", "customer_id", "id"),)

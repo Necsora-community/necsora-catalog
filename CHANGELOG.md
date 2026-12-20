@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-20
+
+### Added
+- **Token requests**: every request for a component token made with a valid agent token is kept (table `token_exchanges`, migration `0007`): when, which agent token, which module, the scope asked and granted, and the result, with the reason when it was refused. Never the agent token or the signed token. Requests with an unknown, revoked or expired token leave no row, so nobody can fill the table. Rows are deleted after `NECSORA_CATALOG_EXCHANGE_RETENTION_DAYS` (90 by default)
+- *Token requests* section on `/account` and `GET /account/api/exchanges` (session only; filters `outcome`, paging by `limit` and `cursor`): each person sees only the requests of their own customer tenant
+
 ## [0.7.0] - 2026-12-20
 
 People choose which components their agents may use.

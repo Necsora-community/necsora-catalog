@@ -187,9 +187,19 @@ On `/account` each person sees every component the catalog lists, with the cost 
 
 Costs are informative: the catalog charges nothing. An administrator can hide a component from customers (it then cannot be turned on and stops being signed) in the *Module visibility* section of the page.
 
+### Token requests
+
+Every request for a component token made with a valid agent token is kept for `NECSORA_CATALOG_EXCHANGE_RETENTION_DAYS` days (90 by default): when, which agent token, which module, the scope asked and granted and the result, with the reason when it was refused. It shows in the *Token requests* section of `/account`, and each person sees only their own. The agent token and the signed token are never stored. A request made with an unknown, revoked or expired token is refused without leaving a row, because there is nobody to attribute it to. What each module did with the token afterwards is in the module's own call log (`GET /v1/calls`).
+
 ### GitHub webhook
 
 In the organization settings, add a webhook to `https://<catalog host>/webhooks/github`, content type `application/json`, the secret of `NECSORA_CATALOG_WEBHOOK_SECRET`, and the events **Releases** and **Branch or tag creation**.
+
+## Roadmap (not built yet)
+
+- **Invoice drafts, prepared automatically.** At the end of each month the platform could prepare, without anyone asking, a draft invoice for each customer (for example Marco) and, from the same data, a statement for each of that customer's gyms. Both come from what is already recorded: the fixed and usage prices declared in each module's manifest (`cost`), the modules the customer turned on, and the usage the modules keep per customer tenant and per application tenant (`usage_hourly`; the gym is the `tenantId` Marco's application chose). Today costs are informative only and nothing is charged.
+  - What it needs first: a way for the operator to read every module's usage across customers (modules only show a customer its own), a price list per customer, and a rule to split costs that no tenant owns.
+  - Drafts only: a person reviews and approves them. Issuing the legal invoice (numbering, VAT, e-invoicing) stays with the accounting software.
 
 ## Development
 

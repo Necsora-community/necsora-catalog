@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from necsora_core import Forbidden, NotFound
@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import account_page, accounts, modules
 from ..db import get_session
-from ..models import Component, User, UserToken
+from ..models import Component, TokenExchange, User, UserToken
 
 router = APIRouter(prefix="/account")
 _bearer = HTTPBearer(auto_error=False, description="Clerk session token")
@@ -88,6 +88,22 @@ class ModuleChoice(BaseModel):
 
 class Listing(BaseModel):
     listed: bool
+
+
+class ExchangeInfo(Out):
+    id: str
+    at: datetime
+    token_name: str | None
+    audience: str
+    requested_scope: str | None
+    granted_scope: str | None
+    outcome: str
+    detail: str | None
+
+
+class ExchangeList(Out):
+    items: list[ExchangeInfo]
+    next_cursor: str | None
 
 
 class NewToken(BaseModel):
@@ -208,6 +224,47 @@ def enable_module(name: str, body: ModuleChoice, user: ActiveUser, session: Sess
 def disable_module(name: str, user: ActiveUser, session: SessionDep) -> Response:
     modules.disable(session, user.customer_id, name)
     return Response(status_code=204)
+
+
+@router.get("/api/exchanges", include_in_schema=False)
+def list_exchanges(
+    user: ActiveUser,
+    session: SessionDep,
+    outcome: Annotated[Literal["issued", "refused"] | None, Query()] = None,
+    cursor: Annotated[str | None, Query(max_length=26)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ExchangeList:
+    """The requests for component tokens made with this person's agent tokens, newest first."""
+    query = select(TokenExchange).where(TokenExchange.customer_id == user.customer_id)
+    if outcome == "issued":
+        query = query.where(TokenExchange.outcome == "issued")
+    elif outcome == "refused":
+        query = query.where(TokenExchange.outcome != "issued")
+    if cursor:
+        query = query.where(TokenExchange.id < cursor)
+    rows = list(session.scalars(query.order_by(TokenExchange.id.desc()).limit(limit + 1)))
+    page = rows[:limit]
+    names = dict(
+        session.execute(
+            select(UserToken.id, UserToken.name).where(UserToken.id.in_({r.token_id for r in page}))
+        ).all()
+    )
+    return ExchangeList(
+        items=[
+            ExchangeInfo(
+                id=r.id,
+                at=r.at,
+                token_name=names.get(r.token_id),
+                audience=r.audience,
+                requested_scope=r.requested_scope,
+                granted_scope=r.granted_scope,
+                outcome=r.outcome,
+                detail=r.detail,
+            )
+            for r in page
+        ],
+        next_cursor=page[-1].id if len(rows) > limit else None,
+    )
 
 
 @router.get("/api/admin/modules", include_in_schema=False)

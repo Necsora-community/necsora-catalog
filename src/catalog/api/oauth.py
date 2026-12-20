@@ -92,6 +92,7 @@ async def token(request: Request) -> JSONResponse:
                 audience=audience,
                 scope=form.get("scope"),
                 lifetime=settings.necsora_catalog_access_token_seconds,
+                retention_days=settings.necsora_catalog_exchange_retention_days,
             )
 
     try:

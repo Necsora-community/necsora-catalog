@@ -65,6 +65,10 @@ PAGE = """<!doctype html>
     </div>
     <table><thead><tr><th>Name</th><th>Token</th><th>Access</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
       <tbody id="tlist"></tbody></table>
+    <h2>Token requests</h2>
+    <p class="note">The latest requests your agent tokens made to get a module token, accepted or refused.</p>
+    <table><thead><tr><th>When</th><th>Token</th><th>Module</th><th>Result</th><th>Scope</th></tr></thead>
+      <tbody id="xlist"></tbody></table>
   </section>
 
   <section id="admin" hidden>
@@ -172,6 +176,16 @@ async function refresh() {
       cell(tr, t.revokedAt ? "revoked" : when(t.expiresAt)); cell(tr, when(t.lastUsedAt));
       const td = cell(tr, "");
       if (!t.revokedAt) action(td, "Revoke", () => api("DELETE", "/tokens/" + t.id));
+      return tr;
+    }));
+  }
+  if (active) {
+    const xs = await api("GET", "/exchanges?limit=50");
+    $("xlist").replaceChildren(...xs.items.map((x) => {
+      const tr = document.createElement("tr");
+      cell(tr, when(x.at)); cell(tr, x.tokenName || "(deleted)"); cell(tr, x.audience);
+      cell(tr, x.outcome === "issued" ? "issued" : "refused: " + (x.detail || x.outcome));
+      cell(tr, x.grantedScope || x.requestedScope || "");
       return tr;
     }));
   }
